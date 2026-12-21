@@ -28,7 +28,7 @@ final class OccasionDrawings {
         let layer: CALayer
         let levels: [Float]
         let lap: Double, offset: Double
-        var key: String { "glow\(ObjectIdentifier(layer).hashValue)" }
+        var key: String { Ticker.key("glow", for: layer) }
     }
     private var skyKeys: [String] = []
     private var props: [CALayer] = [], glows: [Glow] = []
@@ -130,7 +130,7 @@ final class OccasionDrawings {
         glow.layer.isHidden = !on
         guard on else { return ticker.remove(glow.key) }
         let n = glow.levels.count
-        ticker.cycle(glow.key, every: glow.lap, offset: glow.offset, samples: n, look: { glow.levels[Int($0 * Double(n) + 1e-9) % n] }) {
+        ticker.cycle(glow.key, every: glow.lap, offset: glow.offset, samples: n, appearance: { glow.levels[Int($0 * Double(n) + 1e-9) % n] }) {
             [weak layer = glow.layer] in layer?.opacity = $0
         }
     }
@@ -193,13 +193,13 @@ final class OccasionDrawings {
         skyKeys = []
     }
 
-    /// Plays `look(f)` on a sky treat's layer on the ticker forever, tracking the key for `clearSky`.
-    private func cycle<Look: Equatable & Sendable>(_ layer: CALayer, _ name: String, every lap: Double, offset: Double, samples: Int,
-                                        look: (Double) -> Look, apply: @escaping @MainActor (CALayer, Look) -> Void) {
-        let key = "\(name)\(ObjectIdentifier(layer).hashValue)"
+    /// Plays `appearance(f)` on a sky treat's layer on the ticker forever, tracking the key for `clearSky`.
+    func cycle<Appearance: Equatable & Sendable>(_ layer: CALayer, _ name: String, every lap: Double, offset: Double, samples: Int,
+                                        appearance: (Double) -> Appearance, apply: @escaping @MainActor (CALayer, Appearance) -> Void) {
+        let key = Ticker.key(name, for: layer)
         skyKeys.append(key)
-        ticker.cycle(key, every: lap, offset: offset, samples: samples, look: look) { [weak layer] look in
-            if let layer { apply(layer, look) }
+        ticker.cycle(key, every: lap, offset: offset, samples: samples, appearance: appearance) { [weak layer] appearance in
+            if let layer { apply(layer, appearance) }
         }
     }
 
@@ -212,7 +212,7 @@ final class OccasionDrawings {
             bulb.frame = CGRect(x: CGFloat(n * 8 + 3), y: sky.bounds.height - 4, width: 2, height: 2)
             bulb.backgroundColor = color(palette[n % palette.count])
             bulb.name = "bulb"
-            cycle(bulb, "bulb", every: .random(in: 1...2), offset: .random(in: 0...2), samples: 4, look: { levels[Int($0 * 4 + 1e-9) % 4] }) {
+            cycle(bulb, "bulb", every: .random(in: 1...2), offset: .random(in: 0...2), samples: 4, appearance: { levels[Int($0 * 4 + 1e-9) % 4] }) {
                 $0.opacity = $1
             }
             sky.addSublayer(bulb)
@@ -228,14 +228,14 @@ final class OccasionDrawings {
             burst.name = "burst"
             burst.backgroundColor = color(0xffd24d)
             let center = CGPoint(x: pane.width * across, y: pane.height * up)
-            struct Look: Equatable { var size: CGFloat, opacity: Float }
-            cycle(burst, "burst", every: .random(in: 2...3), offset: .random(in: 0...3), samples: 100, look: { f in
+            struct Appearance: Equatable { var size: CGFloat, opacity: Float }
+            cycle(burst, "burst", every: .random(in: 2...3), offset: .random(in: 0...3), samples: 100, appearance: { f in
                 // Scale 0.2 to 1.5 of 4 points over the first half and held, opacity 1 to 0.8 to 0 (keyTimes 0, 0.5, 1).
                 let size = 4 * (0.2 + 1.3 * min(2 * f, 1)), fade = f < 0.5 ? 1 - 0.4 * f : 1.6 * (1 - f)
-                return Look(size: size.rounded(), opacity: levels.min { abs(Double($0) - fade) < abs(Double($1) - fade) }!)
-            }, apply: { burst, look in
-                burst.frame = CGRect(x: (center.x - look.size / 2).rounded(), y: (center.y - look.size / 2).rounded(), width: look.size, height: look.size)
-                burst.opacity = look.opacity
+                return Appearance(size: size.rounded(), opacity: levels.min { abs(Double($0) - fade) < abs(Double($1) - fade) }!)
+            }, apply: { burst, appearance in
+                burst.frame = CGRect(x: (center.x - appearance.size / 2).rounded(), y: (center.y - appearance.size / 2).rounded(), width: appearance.size, height: appearance.size)
+                burst.opacity = appearance.opacity
             })
             sky.addSublayer(burst)
         }
@@ -252,12 +252,12 @@ final class OccasionDrawings {
             let bat = pixelCrisp(art.halloweenImage("bat"))
             bat.name = "bat"
             bat.bounds = CGRect(origin: .zero, size: Halloween.bat)
-            cycle(bat, "flap", every: 0.4, offset: 0, samples: 2, look: { beats[Int($0 * 2 + 1e-9) % 2] }) { $0.contentsRect = $1 }
+            cycle(bat, "flap", every: 0.4, offset: 0, samples: 2, appearance: { beats[Int($0 * 2 + 1e-9) % 2] }) { $0.contentsRect = $1 }
             // Across the pane in 3 points of rise and fall, a whole point at a time, over a random 9-14 s.
             let y = pane.height * height, wide = Halloween.bat.width, size = Halloween.bat
             let path = [CGPoint(x: -wide, y: y), CGPoint(x: pane.width / 2, y: y + 3), CGPoint(x: pane.width + wide, y: y - 1)]
             let samples = 4 * Int(pane.width + 2 * wide)
-            cycle(bat, "fly", every: .random(in: 9...14), offset: .random(in: 0...14), samples: samples, look: { f in
+            cycle(bat, "fly", every: .random(in: 9...14), offset: .random(in: 0...14), samples: samples, appearance: { f in
                 let (from, to, t) = f < 0.5 ? (path[0], path[1], 2 * f) : (path[1], path[2], 2 * f - 1)
                 return CGPoint(x: (from.x + (to.x - from.x) * t - size.width / 2).rounded(), y: (from.y + (to.y - from.y) * t - size.height / 2).rounded())
             }) { $0.position = CGPoint(x: $1.x + size.width / 2, y: $1.y + size.height / 2) }

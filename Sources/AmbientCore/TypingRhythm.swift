@@ -3,7 +3,7 @@
 /// each one's start).
 public struct TypingRhythm {
     /// One stretch of typing or of keeping still.
-    public struct Spell: Equatable, Sendable {
+    public struct Stretch: Equatable, Sendable {
         public var typing: Bool
         public var duration: Double
     }
@@ -19,15 +19,15 @@ public struct TypingRhythm {
     /// `random` returns a number in 0..<1; tests pass a seeded one.
     public init(random: @escaping () -> Double = { Double.random(in: 0..<1) }) { self.random = random }
 
-    /// The next spell: a burst after a pause and the other way round (the first is a burst). With `agentWorking`, always a
+    /// The next stretch: a burst after a pause and the other way round (the first is a burst). With `agentWorking`, always a
     /// short burst.
-    public mutating func next(agentWorking: Bool = false) -> Spell {
+    public mutating func next(agentWorking: Bool = false) -> Stretch {
         if agentWorking {
             typingNext = false  // a pause, if the Agent finishes, follows this burst
-            return Spell(typing: true, duration: Self.agentBurst)
+            return Stretch(typing: true, duration: Self.agentBurst)
         }
         let range = typingNext ? Self.bursts : Self.pauses
         defer { typingNext.toggle() }
-        return Spell(typing: typingNext, duration: range.lowerBound + random() * (range.upperBound - range.lowerBound))
+        return Stretch(typing: typingNext, duration: range.lowerBound + random() * (range.upperBound - range.lowerBound))
     }
 }

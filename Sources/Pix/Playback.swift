@@ -233,16 +233,16 @@ final class Playback {
         if spot == .couch { tvLight() } else { stopTVLight() }
         showSkyLife(spot == .window)
         for particle in look.particles {
-            ambient += particle == "zzz" ? Particles.draw(particle, count: 2, every: 3.5, from: besideHead, in: pix, rise: 10, life: 2.5, ticker: ticker, fps: fps, art: art)
-                                         : Particles.draw(particle, count: 2, every: 2.5, from: besideHead, in: pix, rise: 8, ticker: ticker, fps: fps, art: art)
+            ambient += particle == "zzz" ? Particles.draw(particle, count: 2, every: 3.5, from: besideHead, in: pix, rise: 10, life: 2.5, ticker: ticker, art: art)
+                                         : Particles.draw(particle, count: 2, every: 2.5, from: besideHead, in: pix, rise: 8, ticker: ticker, art: art)
         }
         if spot == .musicCorner, let world {
             let record = geometry.rect(Art.turntable, on: "desk")
             ambient += spinningRecord(record)
-            ambient += Particles.draw("note", count: 3, every: 2.4, from: CGPoint(x: record.midX, y: record.maxY), in: world, rise: 10, ticker: ticker, fps: fps, art: art)
+            ambient += Particles.draw("note", count: 3, every: 2.4, from: CGPoint(x: record.midX, y: record.maxY), in: world, rise: 10, ticker: ticker, art: art)
         }
         if look.body == "type" {
-            type(speedUp: look.speedUp)
+            type(speedUp: look.speedUp, agentWorking: look.agentWorking)
         } else if let body = look.body {
             rest(body, speedUp: look.speedUp)
         }
@@ -495,7 +495,7 @@ final class Playback {
     /// Pix types at the desk the way people do (`TypingRhythm`): in bursts the ticker steps the typing sheet at the
     /// contract's speed (doubled, and nonstop, while an Agent works), in pauses the hands hold the first frame. Each
     /// burst's start moves the monitors' code a line. Already typing at this speed, it carries on (a new Mood is no restart).
-    private func type(speedUp: Double) {
+    private func type(speedUp: Double, agentWorking: Bool) {
         guard resting != "type@\(speedUp)" else { return }
         stopResting()
         let frames = showSheet("type")
@@ -505,7 +505,7 @@ final class Playback {
         var rhythm = rhythm
         var queue: [Ticker.Change] = []
         var started = false, wasTyping = false
-        var spellStart = 0.0, runStart = 0.0  // a run is bursts back to back: one steady frame clock through them
+        var stretchStart = 0.0, runStart = 0.0  // a run is bursts back to back: one steady frame clock through them
         var line = codeLine
         // A change the cap skips must not lose its line, so every change carries the code's line as it stands then.
         func show(_ frame: Int) -> @MainActor () -> Void {
@@ -518,24 +518,24 @@ final class Playback {
             }
         }
         ticker.register("typing") { after in
-            if !started { (started, spellStart) = (true, after) }
+            if !started { (started, stretchStart) = (true, after) }
             while queue.isEmpty {
-                let spell = rhythm.next(agentWorking: speedUp > 1)
-                if spell.typing {
-                    if !wasTyping { runStart = spellStart }
-                    var step = Int((spellStart - runStart) * rate + 1e-9)
+                let stretch = rhythm.next(agentWorking: agentWorking)
+                if stretch.typing {
+                    if !wasTyping { runStart = stretchStart }
+                    var step = Int((stretchStart - runStart) * rate + 1e-9)
                     line += 1
-                    queue.append(Ticker.Change(due: spellStart, apply: show(step % frames)))
+                    queue.append(Ticker.Change(due: stretchStart, apply: show(step % frames)))
                     step += 1
-                    while runStart + Double(step) / rate < spellStart + spell.duration - 1e-9 {
+                    while runStart + Double(step) / rate < stretchStart + stretch.duration - 1e-9 {
                         queue.append(Ticker.Change(due: runStart + Double(step) / rate, apply: show(step % frames)))
                         step += 1
                     }
                 } else {
-                    queue.append(Ticker.Change(due: spellStart, apply: show(0)))
+                    queue.append(Ticker.Change(due: stretchStart, apply: show(0)))
                 }
-                wasTyping = spell.typing
-                spellStart += spell.duration
+                wasTyping = stretch.typing
+                stretchStart += stretch.duration
             }
             return queue.removeFirst()
         }
@@ -659,21 +659,21 @@ final class Playback {
 
     // MARK: - Particles
 
-    // Pixel sprites on looping Core Animation paths. (CAEmitterLayer looked the same but ignored the
-    // frame-rate cap and tripled TouchBarServer's CPU on battery: 12.7% vs 3.7%.)
+    // Pixel sprites: resting ones fly on the ticker, a Moment's on finite Core Animation paths. (CAEmitterLayer looked
+    // the same but ignored the frame-rate cap and tripled TouchBarServer's CPU on battery: 12.7% vs 3.7%.)
 
     /// Beside Pix's head, low enough that rising particles stay inside the 30-point bar.
     private var besideHead: CGPoint { CGPoint(x: pix.bounds.maxX - 2, y: pix.bounds.maxY - 12) }
 
     /// A short puff from beside Pix's head (hearts after a Pet, Zs on a yawn), cleared with the Moment.
     private func burst(_ sprite: String) {
-        momentParticles += Particles.draw(sprite, count: 3, every: 0.45, from: besideHead, in: pix, rise: 10, life: 1.6, flights: 1, fps: fps, art: art)
+        momentParticles += Particles.drawFinite(sprite, count: 3, every: 0.45, from: besideHead, in: pix, rise: 10, life: 1.6, flights: 1, fps: fps, art: art)
     }
 
     /// Steam from the mug Pix holds during a coffee Break, cleared with the Moment.
     private func steam(for duration: Double) {
         let flights = Float(max(1, (duration / 2).rounded(.down)))  // a flight takes 2 s (its life, longer than the 1.5 s period)
-        momentParticles += Particles.draw("steam", count: 3, every: 1.5, from: CGPoint(x: pix.bounds.width - 4, y: pix.bounds.height - 12), in: pix,
+        momentParticles += Particles.drawFinite("steam", count: 3, every: 1.5, from: CGPoint(x: pix.bounds.width - 4, y: pix.bounds.height - 12), in: pix,
                                      rise: 8, flights: flights, fps: fps, art: art)
     }
 

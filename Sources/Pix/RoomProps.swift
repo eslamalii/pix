@@ -71,7 +71,7 @@ final class RoomProps {
         guard steam == nil else { return }
         let mug = geometry.rect(Art.mug, on: "desk")
         let origin = CGPoint(x: mug.midX, y: mug.maxY)
-        let particle = Particles.draw("steam", count: 1, every: 12, from: origin, in: world, rise: 7, ticker: ticker, fps: fps, art: art)[0]
+        let particle = Particles.draw("steam", count: 1, every: 12, from: origin, in: world, rise: 7, ticker: ticker, art: art)[0]
         particle.name = "deskSteam"
         steam = particle
     }

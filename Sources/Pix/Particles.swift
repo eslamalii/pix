@@ -5,25 +5,21 @@ import AmbientCore
 @MainActor
 enum Particles {
     // CAEmitterLayer ignored the frame cap and tripled TouchBarServer CPU on battery; use pixel flights.
-    /// `count` sprites rising from `origin` in `host`, staggered over `period`, each making `flights` flights (forever
-    /// by default). Inside a Moment they must end: the Moment ends when everything it started has. Flights that never
-    /// end run on `ticker` when given one (ADR 0002): whole points and stepped fades instead of Core Animation.
+    /// `count` sprites rising from `origin` in `host`, staggered over `period`, each making flights forever on `ticker`
+    /// (ADR 0002): whole points and stepped fades instead of Core Animation, which must never loop endlessly.
     static func draw(_ sprite: String, count: Int, every period: Double, from origin: CGPoint, in host: CALayer?,
-                     rise: CGFloat = 8, life: Double = 2, flights: Float = .infinity, ticker: Ticker? = nil, fps: Int, art: ArtFiles = ArtFiles()) -> [CALayer] {
-        guard let host else { return [] }
-        return (0..<count).map { i in
-            let particle = pixelCrisp(art.image("emotes"))
-            particle.contentsRect = emoteSlot(sprite)
-            particle.bounds = CGRect(x: 0, y: 0, width: 6, height: 6)
-            particle.position = origin
-            particle.opacity = 0  // invisible between flights
-            let sway = CGFloat.random(in: 2...6) * (Bool.random() ? 1 : -1)
-            let start = Double(i) * period / Double(count)
-            if flights == .infinity, let ticker {
-                host.addSublayer(particle)
-                fly(particle, on: ticker, from: origin, sway: sway.rounded(), rise: rise, life: life, lap: max(period, life), start: start)
-                return particle
-            }
+                     rise: CGFloat = 8, life: Double = 2, ticker: Ticker, art: ArtFiles = ArtFiles()) -> [CALayer] {
+        make(sprite, count: count, every: period, from: origin, in: host, art: art) { particle, i, sway in
+            host?.addSublayer(particle)
+            fly(particle, on: ticker, from: origin, sway: sway.rounded(), rise: rise, life: life, lap: max(period, life), start: Double(i) * period / Double(count))
+        }
+    }
+
+    /// Like `draw`, but each sprite makes only `flights` flights, on Core Animation. Inside a Moment they must end: the
+    /// Moment ends when everything it started has.
+    static func drawFinite(_ sprite: String, count: Int, every period: Double, from origin: CGPoint, in host: CALayer?,
+                           rise: CGFloat = 8, life: Double = 2, flights: Float, fps: Int, art: ArtFiles = ArtFiles()) -> [CALayer] {
+        make(sprite, count: count, every: period, from: origin, in: host, art: art) { particle, i, sway in
             let move = CAKeyframeAnimation(keyPath: "position")
             move.values = [origin, CGPoint(x: origin.x + sway / 2, y: origin.y + rise / 2), CGPoint(x: origin.x + sway, y: origin.y + rise)]
                 .map { NSValue(point: $0) }
@@ -36,16 +32,30 @@ enum Particles {
             flight.animations = [move, fade]
             flight.duration = max(period, life)
             flight.repeatCount = flights
-            flight.beginTime = CACurrentMediaTime() + start
+            flight.beginTime = CACurrentMediaTime() + Double(i) * period / Double(count)
             flight.preferredFrameRateRange = capped(fps)
             particle.add(flight, forKey: "flight")
-            host.addSublayer(particle)
+            host?.addSublayer(particle)
+        }
+    }
+
+    /// `count` invisible sprites at `origin`, each handed to `start` with its index and its sway.
+    private static func make(_ sprite: String, count: Int, every period: Double, from origin: CGPoint, in host: CALayer?, art: ArtFiles,
+                             start: (CALayer, Int, CGFloat) -> Void) -> [CALayer] {
+        guard host != nil else { return [] }
+        return (0..<count).map { i in
+            let particle = pixelCrisp(art.image("emotes"))
+            particle.contentsRect = emoteSlot(sprite)
+            particle.bounds = CGRect(x: 0, y: 0, width: 6, height: 6)
+            particle.position = origin
+            particle.opacity = 0  // invisible between flights
+            start(particle, i, CGFloat.random(in: 2...6) * (Bool.random() ? 1 : -1))
             return particle
         }
     }
 
     /// The ticker's key for a particle `draw` gave it; removing the particle's layer means removing this too.
-    static func key(_ particle: CALayer) -> String { "particle\(ObjectIdentifier(particle).hashValue)" }
+    static func key(_ particle: CALayer) -> String { Ticker.key("particle", for: particle) }
 
     static func stop(_ particles: [CALayer], on ticker: Ticker) { particles.forEach { ticker.remove(key($0)) } }
 

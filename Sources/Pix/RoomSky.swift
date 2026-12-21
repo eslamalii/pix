@@ -28,7 +28,6 @@ final class RoomSky {
     private let occasions: OccasionDrawings
     private let art: ArtFiles
     private let ticker: Ticker
-    private var keys: [String] = []
     private var conditions: Conditions?
     private var drawn: Conditions?
     private var visible = false
@@ -80,24 +79,20 @@ final class RoomSky {
 
     /// Removes the sky's drawings and, with them, what the ticker changes: it must never touch a removed layer.
     private func clearSkyLife() {
-        keys.forEach(ticker.remove)
-        keys = []
         occasions.clearSky()
         skyLife.sublayers = nil
     }
 
-    private struct Look: Equatable {
+    private struct Appearance: Equatable {
         var position: CGPoint
         var opacity: Float = 1
     }
 
-    /// Plays `look(f)` on the ticker (ADR 0002) forever; see `Ticker.cycle`.
-    private func cycle(_ layer: CALayer, every lap: Double, offset: Double, samples: Int, look: (Double) -> Look) {
-        let key = "sky\(ObjectIdentifier(layer).hashValue)"
-        keys.append(key)
-        ticker.cycle(key, every: lap, offset: offset, samples: samples, look: look) { [weak layer] look in
-            layer?.position = look.position
-            layer?.opacity = look.opacity
+    /// Plays `appearance(f)` on the ticker (ADR 0002) forever; see `Ticker.cycle`.
+    private func cycle(_ layer: CALayer, every lap: Double, offset: Double, samples: Int, appearance: (Double) -> Appearance) {
+        occasions.cycle(layer, "sky", every: lap, offset: offset, samples: samples, appearance: appearance) {
+            $0.position = $1.position
+            $0.opacity = $1.opacity
         }
     }
 
@@ -121,7 +116,7 @@ final class RoomSky {
                 // 0.3 up to 1 and back over a random 2-5 s, in four steps of opacity.
                 let levels: [Float] = [0.3, 0.55, 0.8, 1, 0.8, 0.55]
                 cycle(star, every: .random(in: 2...5), offset: .random(in: 0...5), samples: 6) {
-                    Look(position: star.position, opacity: levels[Int($0 * 6 + 1e-9) % 6])
+                    Appearance(position: star.position, opacity: levels[Int($0 * 6 + 1e-9) % 6])
                 }
                 skyLife.addSublayer(star)
             }
@@ -135,8 +130,8 @@ final class RoomSky {
             let points = Int(max(abs(to.x - from.x), abs(to.y - from.y)).rounded(.up))
             cycle(streak, every: every, offset: .random(in: 0...every), samples: Int((4 * Double(points) / flight).rounded(.up))) { f in
                 let g = f / flight
-                guard g < 1 else { return Look(position: to, opacity: 0) }  // gone; nothing moves until the next flight
-                return Look(position: CGPoint(x: (from.x + (to.x - from.x) * g).rounded(), y: (from.y + (to.y - from.y) * g).rounded()),
+                guard g < 1 else { return Appearance(position: to, opacity: 0) }  // gone; nothing moves until the next flight
+                return Appearance(position: CGPoint(x: (from.x + (to.x - from.x) * g).rounded(), y: (from.y + (to.y - from.y) * g).rounded()),
                             opacity: Float(1 - (g * 4).rounded(.down) / 4))
             }
             skyLife.addSublayer(streak)
@@ -148,7 +143,7 @@ final class RoomSky {
                 let run = Int((pane.width + 2 * Art.cloud.width).rounded())  // a whole point per step, at today's speed
                 let duration = Double.random(in: 50...90)
                 cycle(cloud, every: duration, offset: .random(in: 0...90), samples: 2 * run) { f in
-                    Look(position: CGPoint(x: -Art.cloud.width + CGFloat(Int(Double(run) * f + 0.5 + 1e-9)), y: cloud.position.y))
+                    Appearance(position: CGPoint(x: -Art.cloud.width + CGFloat(Int(Double(run) * f + 0.5 + 1e-9)), y: cloud.position.y))
                 }
                 skyLife.addSublayer(cloud)
             }
@@ -171,7 +166,7 @@ final class RoomSky {
             let duration = Double.random(in: 6...10)
             cycle(flake, every: duration, offset: .random(in: 0...10), samples: 8 * (Int(pane.height) + 2)) { f in
                 let down = f < 0.5 ? (pane.height + 1 + (mid - pane.height - 1) * 2 * f) : (mid + (-1 - mid) * (2 * f - 1))
-                return Look(position: CGPoint(x: (x + (f < 0.5 ? sway * 2 * f : sway * (2 - 2 * f))).rounded(), y: down.rounded()), opacity: 1)
+                return Appearance(position: CGPoint(x: (x + (f < 0.5 ? sway * 2 * f : sway * (2 - 2 * f))).rounded(), y: down.rounded()), opacity: 1)
             }
             skyLife.addSublayer(flake)
         }

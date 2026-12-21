@@ -7,7 +7,7 @@ import AmbientCore
 @Test func finiteFlightsRespectLifetimeStaggerAndFrameCap() throws {
     let host = CALayer()
     let origin = CGPoint(x: 10, y: 12)
-    let particles = Particles.draw("heart", count: 3, every: 0.45, from: origin, in: host,
+    let particles = Particles.drawFinite("heart", count: 3, every: 0.45, from: origin, in: host,
                                    rise: 10, life: 1.6, flights: 1, fps: 6)
     #expect(host.sublayers == particles)
     let flights = try particles.map { try #require($0.animation(forKey: "flight") as? CAAnimationGroup) }
@@ -19,9 +19,6 @@ import AmbientCore
     }
     #expect(abs((flights[1].beginTime - flights[0].beginTime) - 0.15) < 0.02)
     #expect(abs((flights[2].beginTime - flights[1].beginTime) - 0.15) < 0.02)
-    let steam = Particles.draw("steam", count: 1, every: 12, from: origin, in: host, fps: 12)
-    let flight = try #require(steam[0].animation(forKey: "flight") as? CAAnimationGroup)
-    #expect(flight.duration == 12 && flight.repeatCount == .infinity)
 }
 
 @MainActor
@@ -31,7 +28,7 @@ import AmbientCore
     let host = CALayer()
     let origin = CGPoint(x: 10, y: 12)
     // The resting zzz: two, every 3.5 s, rising 10 over a life of 2.5 s.
-    let zs = Particles.draw("zzz", count: 2, every: 3.5, from: origin, in: host, rise: 10, life: 2.5, ticker: waits.ticker, fps: 12)
+    let zs = Particles.draw("zzz", count: 2, every: 3.5, from: origin, in: host, rise: 10, life: 2.5, ticker: waits.ticker)
     #expect(zs.allSatisfy { $0.animation(forKey: "flight") == nil && waits.ticker.has(Particles.key($0)) })
     #expect(zs.allSatisfy { $0.position == origin && $0.opacity == 0 })  // invisible until its flight starts
     var seen: [[(time: Double, position: CGPoint, opacity: Float)]] = [[], []]
@@ -73,7 +70,7 @@ import AmbientCore
     waits.ticker.fps = 4
     let host = CALayer()
     let origin = CGPoint(x: 10, y: 12)
-    let zs = Particles.draw("zzz", count: 2, every: 3.5, from: origin, in: host, rise: 10, life: 2.5, ticker: waits.ticker, fps: 4)
+    let zs = Particles.draw("zzz", count: 2, every: 3.5, from: origin, in: host, rise: 10, life: 2.5, ticker: waits.ticker)
     var times: [Double] = []
     var before = zs.map { ($0.position, $0.opacity) }
     while let target = waits.targets.last, target <= 14 {
@@ -90,7 +87,7 @@ import AmbientCore
 @Test func removingAParticleStopsTheTickerMovingIt() {
     let waits = TickerWaits()
     let host = CALayer()
-    let zs = Particles.draw("zzz", count: 2, every: 3.5, from: .zero, in: host, ticker: waits.ticker, fps: 12)
+    let zs = Particles.draw("zzz", count: 2, every: 3.5, from: .zero, in: host, ticker: waits.ticker)
     Particles.stop(zs, on: waits.ticker)
     #expect(zs.allSatisfy { !waits.ticker.has(Particles.key($0)) })
 }
