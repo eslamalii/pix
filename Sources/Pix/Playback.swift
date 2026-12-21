@@ -61,6 +61,7 @@ final class Playback {
         body.frame = pix.bounds
         let screen = Art.faceScreen
         face.frame = CGRect(x: px(screen.minX), y: px(CGFloat(Art.frame) - screen.maxY), width: px(screen.width), height: px(screen.height))
+        body.name = "body"
         face.name = "face"
         face.contents = art.image("pix-face")
         faceHome = face.position
@@ -122,11 +123,12 @@ final class Playback {
         stopResting()
         delayed.forEach { $0() }
         delayed = []
-        let x = pix.presentation()?.position.x ?? pix.position.x
+        let x = ticker.has("strollSteps") ? pix.position.x : pix.presentation()?.position.x ?? pix.position.x
         withoutAnimation { pix.position.x = x }
         pix.removeAnimation(forKey: "slide-position.x")
         pix.removeAnimation(forKey: "hop")
         pix.removeAnimation(forKey: "bounce")
+        if stopStrolling() { withoutAnimation { pix.position.y = px(Art.floor) } }
         look(0)
         emote.removeAllAnimations()
         momentParticles.forEach { $0.removeFromSuperlayer() }
@@ -352,7 +354,7 @@ final class Playback {
 
         case .stroll(let to):
             toX = to
-            duration = RoomGeometry.strollDuration(from: fromX, to: toX)
+            duration = RoomGeometry.strollDuration(from: fromX, to: toX, fps: fps)
         }
 
         guard abs(toX - fromX) >= 1 else { return finish() }
@@ -362,6 +364,13 @@ final class Playback {
 
         withoutAnimation {
             pix.transform = toX < fromX ? facingLeft : CATransform3DIdentity
+        }
+        if case .stroll = kind {
+            stroll(from: fromX, to: toX, token: mine)
+            if let scrollTarget {
+                slide(world, keyPath: "position.x", to: scrollTarget, duration: duration)
+            }
+            return
         }
         startWalking(speedUp: kind.speedUp)  // loops forever, so it stays outside the completion's transaction
 
@@ -376,6 +385,43 @@ final class Playback {
                 slide(world, keyPath: "position.x", to: scrollTarget, duration: duration)
             }
         }
+    }
+
+    /// The Stroll's walk on the ticker: one whole point a step at the fps' pace, the walk body and the footstep bounce
+    /// stepping with it. The last step finishes the walk (once, and only if nothing has taken over).
+    private func stroll(from fromX: CGFloat, to toX: CGFloat, token mine: Int) {
+        look(1)
+        let frames = showSheet(walkBody), pace = RoomGeometry.strollPace(fps: fps)
+        body.removeAnimation(forKey: "frames")
+        let cycle = Double(frames) / Art.fps(of: walkBody)
+        ticker.loop("strollBody", every: cycle, (0..<frames).map { frame in
+            (at: Double(frame) / Double(frames), apply: { @MainActor [body] in body.contentsRect = slot(frame, of: frames) })
+        })
+        let pix = pix
+        let bob: (CGFloat) -> @MainActor () -> Void = { rise in { pix.position.y = px(Art.floor) + rise } }
+        ticker.loop("strollBounce", every: cycle / 2, [(0, bob(0)), (2.0 / 3, bob(1))])  // as `bounce(stepEvery:)`: a step is half the cycle, up for its last third
+        let start = ticker.time, steps = Int(abs(toX - fromX).rounded(.up)), sign: CGFloat = toX < fromX ? -1 : 1
+        ticker.register("strollSteps") { [weak self] after in
+            let step = Int(((after - start) * pace + 1e-9).rounded(.down)) + 1
+            guard step <= steps else { return nil }
+            return Ticker.Change(due: start + Double(step) / pace) {
+                if step < steps { pix.position.x = fromX + sign * CGFloat(step) }
+                guard step == steps, let self, self.token == mine, !self.completed else { return }
+                pix.position.x = toX
+                self.stopStrolling()
+                pix.position.y = px(Art.floor)
+                self.look(0)
+                self.finish()
+            }
+        }
+    }
+
+    /// Drops the Stroll's walk from the ticker; whether it was walking.
+    @discardableResult
+    private func stopStrolling() -> Bool {
+        let walking = ticker.has("strollSteps") || ticker.has("strollBody")
+        for key in ["strollSteps", "strollBody", "strollBounce"] { ticker.remove(key) }
+        return walking
     }
 
     private func place(at point: CGPoint, facing: CATransform3D) {

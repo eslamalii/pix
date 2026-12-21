@@ -37,6 +37,7 @@ private final class RoomExecution {
     let zone = TimeZone(secondsFromGMT: 0)!
     var time = Date(timeIntervalSince1970: 86400 + 12 * 3600)  // 2 January 1970: New Year's Day would start the Occasion tour
     var reads = 0
+    let tickerWaits = TickerWaits()
     var transactions: [@MainActor () -> Void] = []
     var beats: [@MainActor () -> Void] = []
     var wakes: [@MainActor () -> Void] = []
@@ -62,7 +63,7 @@ private final class RoomExecution {
             }, after: { _, work in
                 self.beats.append(work)
                 return {}
-            }), ticker: Ticker(after: { _, _ in {} }, now: { 0 }), timeZone: zone)  // the ticker's waits stay out of `beats`
+            }), ticker: tickerWaits.ticker, timeZone: zone)  // the ticker's waits stay out of `beats`
         composition.onCaption = { self.captions.append($0) }
         composition.onTime = { self.observations.append(($0, $1)) }
         return composition
@@ -71,6 +72,11 @@ private final class RoomExecution {
     func build(at spot: Spot = .desk) {
         composition.build(in: host, geometry: geometry,
                           room: Room(spot: spot, activity: .other, mood: .content, fps: 12))
+    }
+
+    /// The Stroll's walk is the ticker's: fires its waits until the walk has arrived.
+    func finishStroll() {
+        while tickerWaits.ticker.has("strollSteps") { tickerWaits.fire() }
     }
 
     func finish() throws {
@@ -245,7 +251,7 @@ func atTheOtherSpotsTheRestingBodyTheTVAndTheRecordAreNoCoreAnimationLoops(at sp
     execution.composition.update(to: Room(spot: .window, activity: .other, mood: .content, fps: 6))
     #expect(execution.composition.step == step)
     #expect(execution.transactions.count == transactions)
-    try execution.finish()
+    execution.finishStroll()
     let beat = try #require(execution.beats.last)
     beat()
     #expect(execution.transactions.last != nil)
@@ -286,7 +292,7 @@ func atTheOtherSpotsTheRestingBodyTheTVAndTheRecordAreNoCoreAnimationLoops(at sp
     current()
     #expect(execution.reads == reads + 1)
     // A due wake during a Stroll is held for arrival, without another step.
-    try execution.finish()
+    execution.finishStroll()
     #expect(execution.composition.step == .fidget(.gaze))
     try execution.finish()
     let beforeStop = try #require(execution.wakes.last)

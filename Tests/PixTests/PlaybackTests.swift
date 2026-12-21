@@ -26,9 +26,9 @@ private final class PlaybackWaits {
 }
 
 @MainActor
-private func playing(_ waits: PlaybackWaits, at spot: Spot = .window) -> (Playback, CALayer) {
+private func playing(_ waits: PlaybackWaits, at spot: Spot = .window, ticks: TickerWaits? = nil) -> (Playback, CALayer) {
     // The ticker waits on its own, so `waits` keeps counting only the steps' own beats and cancellations.
-    let playback = Playback(timing: waits.timing, ticker: Ticker(after: { _, _ in {} }, now: { 0 }))
+    let playback = Playback(timing: waits.timing, ticker: ticks?.ticker ?? Ticker(after: { _, _ in {} }, now: { 0 }))
     let world = CALayer(), geometry = RoomGeometry(barWidth: CGFloat(Art.stripWidth))
     world.position.x = geometry.scroll(for: spot)  // as the Room composition starts it: showing the start Spot's strip
     playback.build(in: world, geometry: geometry, at: spot, mood: .content)
@@ -38,15 +38,18 @@ private func playing(_ waits: PlaybackWaits, at spot: Spot = .window) -> (Playba
 
 @MainActor
 @Test func interruptedWalkCannotCompleteItsReplacement() throws {
-    let waits = PlaybackWaits()
-    let (playback, world) = playing(waits)
+    let waits = PlaybackWaits(), ticks = TickerWaits()
+    let (playback, world) = playing(waits, ticks: ticks)
     var finished = 0
     playback.onFinished = { finished += 1 }
     playback.run(.stroll(to: .left))
-    let old = try #require(waits.transactions.last)
+    let stale = try #require(ticks.works.last)
+    #expect(ticks.ticker.has("strollSteps"))
     playback.run(.moment(.reaction(.wave)))
+    #expect(!ticks.ticker.has("strollSteps") && !ticks.ticker.has("strollBody") && !ticks.ticker.has("strollBounce"))
     let replacement = try #require(waits.transactions.last)
-    old()
+    ticks.clock += 100
+    stale()  // a wait that was cancelled but fires anyway
     #expect(finished == 0)
     replacement()
     replacement()
@@ -56,18 +59,17 @@ private func playing(_ waits: PlaybackWaits, at spot: Spot = .window) -> (Playba
 
 @MainActor
 @Test func relookKeepsWalkAndItsCompletion() throws {
-    let waits = PlaybackWaits()
-    let (playback, world) = playing(waits)
+    let waits = PlaybackWaits(), ticks = TickerWaits()
+    let (playback, world) = playing(waits, ticks: ticks)
     var finished = 0
     playback.onFinished = { finished += 1 }
     playback.run(.stroll(to: .left))
-    let completion = try #require(waits.transactions.last)
-    let before = try #require(playback.pix.animation(forKey: "slide-position.x"))
     playback.run(.relook(.sleepy))
     #expect(playback.step == .stroll(to: .left))
-    #expect(playback.pix.animation(forKey: "slide-position.x")?.duration == before.duration)
-    #expect(waits.transactions.count == 1)
-    completion()
+    #expect(ticks.ticker.has("strollSteps") && waits.transactions.isEmpty)
+    while ticks.ticker.has("strollSteps") { ticks.fire() }
+    #expect(finished == 1)
+    ticks.fire()
     #expect(finished == 1)
     withExtendedLifetime(world) {}
 }
@@ -91,7 +93,7 @@ private func isGlint(_ layer: CALayer) -> Bool { layer.bounds.size == CGSize(wid
     let (playback, world) = playing(waits)
     var finished = 0
     playback.onFinished = { finished += 1 }
-    playback.run(.stroll(to: .left))
+    playback.run(.walk(to: .desk))  // a Spot walk: Core Animation's, with a completion to go stale
     let oldWalk = try #require(waits.transactions.last)
     playback.run(.stop(at: .left, body: nil))
     let oldBeat = try #require(waits.beats.last)
@@ -170,7 +172,7 @@ private func isGlint(_ layer: CALayer) -> Bool { layer.bounds.size == CGSize(wid
     defer { playback.stop() }
     var finished = 0
     playback.onFinished = { finished += 1 }
-    playback.run(.stroll(to: .left))
+    playback.run(.walk(to: .desk))
     let walkDone = try #require(waits.transactions.last)
     playback.fps = 6
     #expect(waits.transactions.count == 1)
@@ -284,4 +286,130 @@ private func isGlint(_ layer: CALayer) -> Bool { layer.bounds.size == CGSize(wid
     playback.run(.tourWalk(perch: 3))  // the windowsill
     #expect(shown == [true])
     withExtendedLifetime(world) {}
+}
+
+// MARK: - The Stroll on the ticker
+
+/// A Stroll's walk from the window, on a ticker whose clock the test controls.
+@MainActor
+private final class StrollScene {
+    let waits = PlaybackWaits(), ticks = TickerWaits()
+    let playback: Playback
+    let world: CALayer
+    let from: CGFloat
+    let to: CGFloat
+    var finished = 0
+
+    init(fps: Int) {
+        ticks.ticker.fps = fps
+        (playback, world) = playing(waits, ticks: ticks)
+        playback.fps = fps
+        from = playback.pix.position.x
+        to = RoomGeometry(barWidth: CGFloat(Art.stripWidth)).strollEnd(.left)
+        playback.onFinished = { [unowned self] in finished += 1 }
+        playback.run(.stroll(to: .left))
+    }
+
+    /// Fires waits (the walk's frames and bounce are due between its steps) until Pix has moved or arrived.
+    func nextStep() {
+        let before = x
+        while walking && x == before { ticks.fire() }
+    }
+
+    var walking: Bool { ticks.ticker.has("strollSteps") }
+    var x: CGFloat { playback.pix.position.x }
+    var body: CALayer { playback.pix.sublayers![0] }
+    var frame: Int { Int((body.contentsRect.minX / body.contentsRect.width).rounded()) }
+}
+
+@MainActor
+@Test(arguments: [12, 10, 6])
+func theStrollMovesOnePointAStepAtThePaceTheFpsAllows(fps: Int) {
+    let scene = StrollScene(fps: fps)
+    let pace = Double(fps), length = abs(scene.to - scene.from)
+    var steps = 0, last = scene.x
+    while scene.walking {
+        scene.nextStep()
+        steps += 1
+        // The ticker applies what is due within a frame of its earliest wait, and waits out the cap, so a step lands
+        // within a frame either side of its time.
+        let due = Double(steps) / pace
+        #expect(abs(scene.ticks.clock - due) < 1 / pace + 1e-6, "step \(steps) is due at \(due)")
+        #expect(abs(abs(scene.x - last) - min(1, length - CGFloat(steps - 1))) < 1e-6)  // a whole point, bar the last fraction
+        #expect(scene.finished == (scene.walking ? 0 : 1))
+        last = scene.x
+    }
+    #expect(steps == Int(length.rounded(.up)) && scene.x == scene.to)
+    scene.ticks.fire()
+    #expect(scene.finished == 1)
+}
+
+@MainActor
+@Test func theStrollsWalkBodyAndFootstepBounceStepWithItOnTheTicker() {
+    let scene = StrollScene(fps: 12)
+    let frames = Int((1 / scene.body.contentsRect.width).rounded())
+    var visited = Set<Int>(), ups = 0, wasUp = false
+    while scene.ticks.clock < 3 && scene.walking {
+        scene.ticks.fire()
+        visited.insert(scene.frame)
+        let up = scene.playback.pix.position.y == px(Art.floor) + 1
+        if up && !wasUp { ups += 1 }
+        wasUp = up
+    }
+    #expect(visited.count == frames && ups >= 2)
+    #expect(scene.body.animation(forKey: "frames") == nil && scene.playback.pix.animation(forKey: "bounce") == nil)
+}
+
+@MainActor
+@Test func theStrollsWalkBodyAndBounceKeepTheArtSpeedWhenTheCapAllows() {
+    let scene = StrollScene(fps: 1000)
+    let frames = Int((1 / scene.body.contentsRect.width).rounded()), rate = Art.fps(of: "walk")
+    var ups: [Double] = [], wasUp = false
+    while scene.ticks.clock < 2 && scene.walking {
+        scene.ticks.fire()
+        let time = scene.ticks.clock, up = scene.playback.pix.position.y == px(Art.floor) + 1
+        #expect(scene.frame == Int(time * rate + 1e-9) % frames, "frame at \(time)")
+        if up && !wasUp { ups.append(time) }
+        wasUp = up
+    }
+    // A footstep is half the walk cycle, and Pix is up for the last third of it, as `bounce(stepEvery:)` has it.
+    let step = Double(frames) / 2
+    #expect(ups.count >= 3 && ups.allSatisfy { abs(($0 * rate).truncatingRemainder(dividingBy: step) - step * 2 / 3) < 1e-6 })
+}
+
+@MainActor
+@Test func theStrollsWalkLeavesNoEndlessAnimationOnPixOrItsBody() {
+    let scene = StrollScene(fps: 12)
+    for layer in [scene.playback.pix] + (scene.playback.pix.sublayers ?? []) {
+        #expect((layer.animationKeys() ?? []).allSatisfy { layer.animation(forKey: $0)?.repeatCount.isFinite == true })
+    }
+    #expect(scene.playback.pix.animation(forKey: "slide-position.x") == nil && scene.waits.transactions.isEmpty)
+    #expect(scene.walking && scene.ticks.ticker.has("strollBody") && scene.ticks.ticker.has("strollBounce"))
+}
+
+@MainActor
+@Test func aMomentMidStrollDropsTheWalkFromTheTickerAndAStaleStepNeverFinishesTheReplacement() throws {
+    let scene = StrollScene(fps: 12)
+    for _ in 0..<30 { scene.nextStep() }
+    let stood = scene.x, stale = try #require(scene.ticks.works.last)
+    scene.playback.run(.moment(.reaction(.wave)))
+    #expect(scene.x == stood && scene.playback.pix.position.y == px(Art.floor))
+    for key in ["strollSteps", "strollBody", "strollBounce"] { #expect(!scene.ticks.ticker.has(key)) }
+    scene.ticks.clock += 100
+    stale()
+    #expect(scene.x == stood && scene.finished == 0)
+    let momentDone = try #require(scene.waits.transactions.last)
+    momentDone()
+    #expect(scene.finished == 1)
+}
+
+@MainActor
+@Test func aSecondStrollWalkContinuesFromWherePixStands() {
+    let scene = StrollScene(fps: 12)
+    for _ in 0..<24 { scene.nextStep() }
+    let stood = scene.x
+    scene.playback.run(.stroll(to: .right))
+    #expect(scene.x == stood)
+    scene.nextStep()
+    #expect(abs(scene.x - stood) == 1)
 }

@@ -173,7 +173,7 @@ func invalidSkinHatSheetsUseClassic(size: (Int, Int)) throws {
         let pix = try #require(layer("pix", of: view))
         let strips = try #require(world.sublayers?.filter { $0.name == "roomStrip" })
         let cloud = try #require(layer("skyLife", of: view)?.sublayers?.first { $0.animation(forKey: "drift") != nil })
-        let body = try #require(pix.sublayers?.first { $0.animation(forKey: "frames") != nil })
+        let body = try #require(pix.sublayers?.first { $0.name == "body" })
         let face = try #require(pix.sublayers?.first { $0.name == "face" })
         let mug = try #require(layer("mugGone", of: view))
         let plant = try #require(layer("thirstyPlant", of: view))
