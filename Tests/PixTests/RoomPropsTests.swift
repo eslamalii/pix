@@ -5,7 +5,8 @@ import Testing
 
 @MainActor
 @Test func propsFollowRoutineAndCleanUpAcrossInterruptionsAndRebuilds() throws {
-    let drawings = RoomProps()
+    let waits = TickerWaits()
+    let drawings = RoomProps(ticker: waits.ticker)
     let world = CALayer(), pix = CALayer(), strip = CALayer(), occasion = CALayer()
     strip.name = "roomStrip"
     world.sublayers = [strip, occasion, pix]
@@ -27,13 +28,14 @@ import Testing
     noSteam.mugSteams = false
     drawings.update(noSteam, fps: 12)
     #expect(steam.superlayer == nil)
+    #expect(!waits.ticker.has(Particles.key(steam)))  // its ticker schedule goes with it
     drawings.update(props, fps: 6)
     let cappedSteam = try #require(world.sublayers?.first { $0.name == "deskSteam" })
-    #expect(cappedSteam.animation(forKey: "flight")?.preferredFrameRateRange.maximum == 6)
+    #expect(cappedSteam.animation(forKey: "flight") == nil && waits.ticker.has(Particles.key(cappedSteam)))
     let rebuilt = CALayer(), rebuiltPix = CALayer()
     rebuilt.addSublayer(rebuiltPix)
     drawings.build(in: rebuilt, geometry: geometry)
-    #expect(cappedSteam.superlayer == nil)
+    #expect(cappedSteam.superlayer == nil && !waits.ticker.has(Particles.key(cappedSteam)))
     #expect(mug.superlayer === drawings.patches && glow.superlayer === rebuilt)
     #expect(world.sublayers == [strip, occasion, pix])
     drawings.update(Props(lampLit: false, mugAway: false, mugSteams: false), fps: 12)

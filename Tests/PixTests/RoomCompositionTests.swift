@@ -428,3 +428,17 @@ func atTheOtherSpotsTheRestingBodyTheTVAndTheRecordAreNoCoreAnimationLoops(at sp
     #expect(try perches().isEmpty)  // an ordinary day again: the Props are gone
     composition.stop()
 }
+
+@MainActor
+@Test(arguments: [(Spot.couch, Mood.sleepy), (.musicCorner, .content), (.desk, .content)])
+func restingParticlesAndTheMugsSteamAreNoCoreAnimationLoops(spot: Spot, mood: Mood) throws {
+    let execution = RoomExecution()
+    execution.build(at: spot)
+    defer { execution.composition.stop() }
+    execution.composition.update(to: Room(spot: spot, activity: .other, mood: mood, fps: 6))
+    if spot == .desk { try execution.refill() }
+    let world = try #require(execution.composition.world)
+    let keys = loops(in: world).map(\.key)
+    #expect(!keys.contains("flight"), "\(keys)")
+    if spot == .desk { #expect(execution.drawing("deskSteam") != nil) }
+}

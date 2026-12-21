@@ -231,13 +231,13 @@ final class Playback {
         if spot == .couch { tvLight() } else { stopTVLight() }
         showSkyLife(spot == .window)
         for particle in look.particles {
-            ambient += particle == "zzz" ? Particles.draw(particle, count: 2, every: 3.5, from: besideHead, in: pix, rise: 10, life: 2.5, fps: fps, art: art)
-                                         : Particles.draw(particle, count: 2, every: 2.5, from: besideHead, in: pix, rise: 8, fps: fps, art: art)
+            ambient += particle == "zzz" ? Particles.draw(particle, count: 2, every: 3.5, from: besideHead, in: pix, rise: 10, life: 2.5, ticker: ticker, fps: fps, art: art)
+                                         : Particles.draw(particle, count: 2, every: 2.5, from: besideHead, in: pix, rise: 8, ticker: ticker, fps: fps, art: art)
         }
         if spot == .musicCorner, let world {
             let record = geometry.rect(Art.turntable, on: "desk")
             ambient += spinningRecord(record)
-            ambient += Particles.draw("note", count: 3, every: 2.4, from: CGPoint(x: record.midX, y: record.maxY), in: world, rise: 10, fps: fps, art: art)
+            ambient += Particles.draw("note", count: 3, every: 2.4, from: CGPoint(x: record.midX, y: record.maxY), in: world, rise: 10, ticker: ticker, fps: fps, art: art)
         }
         if look.body == "type" {
             type(speedUp: look.speedUp)
@@ -626,6 +626,7 @@ final class Playback {
     private func clearAmbient() {
         ticker.remove("glint0")
         ticker.remove("glint1")
+        Particles.stop(ambient, on: ticker)
         ambient.forEach { $0.removeFromSuperlayer() }
         ambient = []
     }

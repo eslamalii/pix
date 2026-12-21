@@ -33,7 +33,7 @@ final class Ticker {
     var fps = 12 { didSet { arm() } }
 
     /// Seconds since it started.
-    private var time: Double { clock() - origin }
+    var time: Double { clock() - origin }
 
     init(after: @escaping @MainActor (Double, @escaping @MainActor () -> Void) -> (() -> Void),
          now: @escaping @MainActor () -> Double = { CACurrentMediaTime() }) {

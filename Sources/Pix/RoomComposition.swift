@@ -46,7 +46,7 @@ final class RoomComposition {
         let ticker = ticker ?? Ticker(timing: timing)
         self.ticker = ticker
         playback = Playback(timing: timing, ticker: ticker, art: art, rhythm: rhythm)
-        propDrawing = RoomProps(art: art)
+        propDrawing = RoomProps(art: art, ticker: ticker)
         calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         playback.onFinished = { [weak self] in self?.send(.finished) }
