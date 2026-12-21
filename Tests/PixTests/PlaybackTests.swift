@@ -180,7 +180,7 @@ private func playing(_ waits: PlaybackWaits, at spot: Spot = .window) -> (Playba
     #expect(playback.pix.sublayers?.contains { $0.animation(forKey: "frames")?.preferredFrameRateRange.maximum == 6 } == true)
     playback.fps = 10
     #expect(waits.transactions.count == 2)
-    playback.run(.idle(.desk, .content))
+    playback.run(.idle(.couch, .content))  // not the desk: its typing body is the ticker's, not a Core Animation loop
     momentDone()
     #expect(finished == 1)
     #expect(playback.pix.sublayers?.contains { $0.animation(forKey: "frames")?.preferredFrameRateRange.maximum == 10 } == true)

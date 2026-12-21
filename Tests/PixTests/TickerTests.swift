@@ -5,7 +5,7 @@ import AmbientCore
 
 /// A ticker whose waits and clock the test controls.
 @MainActor
-private final class TickerWaits {
+final class TickerWaits {
     var delays: [Double] = []
     var works: [@MainActor () -> Void] = []
     var targets: [Double] = []
@@ -72,6 +72,33 @@ private final class TickerWaits {
     for _ in 0..<2 { waits.fire() }
     #expect(applied.count == 2)
     #expect(applied[1] - applied[0] >= 0.1 - 1e-9)
+}
+
+@MainActor
+@Test func aScheduleFasterThanTheCapStaysOnItsOwnGridInsteadOfFallingBehind() {
+    let waits = TickerWaits()
+    waits.ticker.fps = 10
+    var applied: [Double] = []
+    waits.ticker.loop("typing", every: 1.0 / 16, [(0, { applied.append(waits.clock) })])  // 16 changes a second, held to 10
+    while waits.targets.last! < 2 {
+        waits.fire()
+    }
+    #expect(applied.count >= 19 && applied.count <= 21, "about 10 a second: \(applied.count)")
+    #expect(zip(applied, applied.dropFirst()).allSatisfy { $1 - $0 >= 0.1 - 1e-9 })
+    // Each wait is no further ahead than a frame: the schedule isn't falling behind (it would be waiting for ever older changes).
+    #expect(zip(waits.targets.dropFirst(), waits.targets).allSatisfy { $0 - $1 <= 0.1 + 1e-9 })
+}
+
+@MainActor
+@Test func aChangeTheCapDelayedPastItsSuccessorStillLandsTheLatestState() {
+    let waits = TickerWaits()
+    waits.ticker.fps = 10
+    var shown = "open"
+    waits.ticker.loop("a", every: 10, [(0.5, { shown = "other" })])
+    waits.ticker.loop("blink", every: 10, [(0.5, { shown = "shut" }), (0.52, { shown = "open" })])  // 0.02 s apart, the cap is 0.1
+    waits.fire()
+    waits.fire()
+    #expect(shown == "open", "a skipped open must not leave the eyes shut")
 }
 
 @MainActor
@@ -159,10 +186,10 @@ private final class TickerWaits {
                                       timing: PlaybackTiming(transaction: { animations, _ in animations() }, after: { _, _ in {} }),
                                       ticker: waits.ticker)
     composition.build(in: CALayer(), geometry: RoomGeometry(barWidth: CGFloat(Art.stripWidth)),
-                      room: Room(spot: .desk, activity: .other, mood: .content, fps: 12))
+                      room: Room(spot: .couch, activity: .other, mood: .content, fps: 12))
     for _ in 0..<2 { waits.fire() }  // the breath at 1.5 s, then the breath and the blink's shut eyes together at 3 s
     #expect(abs(waits.delays.last! - 0.1622) < 0.001)  // the eyes open 0.155 s later
-    composition.update(to: Room(spot: .desk, activity: .other, mood: .content, fps: 3))
+    composition.update(to: Room(spot: .couch, activity: .other, mood: .content, fps: 3))
     #expect(abs(waits.delays.last! - 1.0 / 3) < 0.001)  // not sooner than a frame at the new rate
     let stale = waits.works.last!
     let asked = waits.delays.count

@@ -23,6 +23,9 @@ final class Playback {
     private let timing: PlaybackTiming
     private let ticker: Ticker
     private let art: ArtFiles
+    private let rhythm: TypingRhythm
+    /// How fast the desk's typing body steps now (1, or 2 while an Agent works); nil when it isn't typing.
+    private var typingSpeed: Double?
     /// The body Pix walks in during this step: with the mug held out in front while it carries it.
     private var walkBody = "walk"
     private(set) var step: Routine.Step?
@@ -32,10 +35,15 @@ final class Playback {
     var onFinished: () -> Void = {}
     var showSkyLife: (Bool) -> Void = { _ in }
     var showCaption: (Caption) -> Void = { _ in }
+    /// Called, from a ticker change, with how many lines the monitors' code has moved up in all: one more at the start
+    /// of each typing burst.
+    var showCode: (Int) -> Void = { _ in }
+    private var codeLine = 0
     private var frameRange: CAFrameRateRange { capped(fps) }
 
-    /// `ticker` runs the endless changes (breath, blink); without one, Playback makes its own from `timing`.
-    init(timing: PlaybackTiming = .live, ticker: Ticker? = nil, art: ArtFiles = ArtFiles()) {
+    /// `ticker` runs the endless changes (breath, blink, typing); without one, Playback makes its own from `timing`.
+    init(timing: PlaybackTiming = .live, ticker: Ticker? = nil, art: ArtFiles = ArtFiles(), rhythm: TypingRhythm = TypingRhythm()) {
+        self.rhythm = rhythm
         self.timing = timing
         self.ticker = ticker ?? Ticker(timing: timing)
         self.art = art
@@ -44,6 +52,7 @@ final class Playback {
     func build(in world: CALayer, geometry: RoomGeometry, at spot: Spot, mood: Mood) {
         self.world = world
         self.geometry = geometry
+        codeLine = 0
         pix.name = "pix"
         pix.anchorPoint = CGPoint(x: 0.5, y: 0)
         // Particles come and go mid-walk. By default that cross-fades Pix from a snapshot taken at the walk's end.
@@ -109,6 +118,7 @@ final class Playback {
     private func takeOver() -> Int {
         token += 1
         completed = false
+        stopTyping()
         delayed.forEach { $0() }
         delayed = []
         let x = pix.presentation()?.position.x ?? pix.position.x
@@ -228,7 +238,11 @@ final class Playback {
             ambient += spinningRecord(record)
             ambient += Particles.draw("note", count: 3, every: 2.4, from: CGPoint(x: record.midX, y: record.maxY), in: world, rise: 10, fps: fps, art: art)
         }
-        if let body = look.body { setBody(body, speedUp: look.speedUp) }
+        if look.body == "type" {
+            type(speedUp: look.speedUp)
+        } else if let body = look.body {
+            setBody(body, speedUp: look.speedUp)
+        }
     }
 
     /// A Moment's body, Emote, Caption and extra.
@@ -378,6 +392,20 @@ final class Playback {
     /// Returns how long it plays (one pass if it loops forever).
     @discardableResult
     private func setBody(_ sheet: String, loops: Float = .infinity, speedUp: Double = 1) -> Double {
+        stopTyping()
+        let frames = showSheet(sheet)
+        let step = CAKeyframeAnimation(keyPath: "contentsRect")
+        step.values = (0..<frames).map { NSValue(rect: slot($0, of: frames)) }
+        step.calculationMode = .discrete
+        step.duration = Double(frames) / (Art.fps(of: sheet) * speedUp)
+        step.repeatCount = loops
+        step.preferredFrameRateRange = frameRange
+        body.add(step, forKey: "frames")
+        return step.duration * Double(loops.isFinite ? loops : 1)
+    }
+
+    /// Shows a body sheet on its first frame; returns how many frames it has.
+    private func showSheet(_ sheet: String) -> Int {
         let image = art.image("pix-\(sheet)")
         let frames = max(1, (image?.width ?? Art.frame) / Art.frame)
         let hatChanges = Art.wearsHat(sheet) != Art.wearsHat(bodySheet)
@@ -387,14 +415,60 @@ final class Playback {
             body.contents = image
             body.contentsRect = slot(0, of: frames)  // what shows between animations
         }
-        let step = CAKeyframeAnimation(keyPath: "contentsRect")
-        step.values = (0..<frames).map { NSValue(rect: slot($0, of: frames)) }
-        step.calculationMode = .discrete
-        step.duration = Double(frames) / (Art.fps(of: sheet) * speedUp)
-        step.repeatCount = loops
-        step.preferredFrameRateRange = frameRange
-        body.add(step, forKey: "frames")
-        return step.duration * Double(loops.isFinite ? loops : 1)
+        return frames
+    }
+
+    private func stopTyping() {
+        ticker.remove("typing")
+        typingSpeed = nil
+    }
+
+    /// Pix types at the desk the way people do (`TypingRhythm`): in bursts the ticker steps the typing sheet at the
+    /// contract's speed (doubled, and nonstop, while an Agent works), in pauses the hands hold the first frame. Each
+    /// burst's start moves the monitors' code a line. Already typing at this speed, it carries on (a new Mood is no restart).
+    private func type(speedUp: Double) {
+        guard typingSpeed != speedUp else { return }
+        let frames = showSheet("type")
+        body.removeAnimation(forKey: "frames")
+        typingSpeed = speedUp
+        let rate = Art.fps(of: "type") * speedUp
+        var rhythm = rhythm
+        var queue: [Ticker.Change] = []
+        var started = false, wasTyping = false
+        var spellStart = 0.0, runStart = 0.0  // a run is bursts back to back: one steady frame clock through them
+        var line = codeLine
+        // A change the cap skips must not lose its line, so every change carries the code's line as it stands then.
+        func show(_ frame: Int) -> @MainActor () -> Void {
+            let line = line
+            return { [weak self, body] in
+                body.contentsRect = slot(frame, of: frames)
+                guard let self, line != codeLine else { return }
+                codeLine = line
+                showCode(line)
+            }
+        }
+        ticker.register("typing") { after in
+            if !started { (started, spellStart) = (true, after) }
+            while queue.isEmpty {
+                let spell = rhythm.next(agentWorking: speedUp > 1)
+                if spell.typing {
+                    if !wasTyping { runStart = spellStart }
+                    var step = Int((spellStart - runStart) * rate + 1e-9)
+                    line += 1
+                    queue.append(Ticker.Change(due: spellStart, apply: show(step % frames)))
+                    step += 1
+                    while runStart + Double(step) / rate < spellStart + spell.duration - 1e-9 {
+                        queue.append(Ticker.Change(due: runStart + Double(step) / rate, apply: show(step % frames)))
+                        step += 1
+                    }
+                } else {
+                    queue.append(Ticker.Change(due: spellStart, apply: show(0)))
+                }
+                wasTyping = spell.typing
+                spellStart += spell.duration
+            }
+            return queue.removeFirst()
+        }
     }
 
     /// A 1-point rise and fall every 3 seconds, so Pix is never perfectly still.

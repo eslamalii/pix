@@ -20,7 +20,8 @@ final class RoomComposition {
     private lazy var occasions = OccasionDrawings(art: art)
     private lazy var sky = RoomSky(occasions: occasions, art: art)
     private(set) var world: CALayer?
-    private var monitors: [CALayer] = []
+    /// Each monitor's code, where it rests and how tall a screen is.
+    private var monitors: [(code: CALayer, home: CGFloat, height: Int)] = []
 
     var onTime: (Date, TimeZone) -> Void = { _, _ in }
     var onCaption: (Caption) -> Void = { _ in }
@@ -35,7 +36,8 @@ final class RoomComposition {
     }
 
     init(routine: Routine = Routine(timeZone: .current), effects: RoutineEffects = RoutineEffects(),
-         timing: PlaybackTiming = .live, ticker: Ticker? = nil, timeZone: TimeZone = .current, art: ArtFiles = ArtFiles()) {
+         timing: PlaybackTiming = .live, ticker: Ticker? = nil, timeZone: TimeZone = .current, art: ArtFiles = ArtFiles(),
+         rhythm: TypingRhythm = TypingRhythm()) {
         self.routine = routine
         self.effects = effects
         self.art = art
@@ -43,13 +45,14 @@ final class RoomComposition {
         props = routine.props(at: effects.now())
         let ticker = ticker ?? Ticker(timing: timing)
         self.ticker = ticker
-        playback = Playback(timing: timing, ticker: ticker, art: art)
+        playback = Playback(timing: timing, ticker: ticker, art: art, rhythm: rhythm)
         propDrawing = RoomProps(art: art)
         calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         playback.onFinished = { [weak self] in self?.send(.finished) }
         playback.showSkyLife = { [weak self] in self?.sky.show($0) }
         playback.showCaption = { [weak self] in self?.onCaption($0) }
+        playback.showCode = { [weak self] in self?.showCode(line: $0) }
     }
 
     func build(in host: CALayer, geometry: RoomGeometry, room: Room) {
@@ -73,8 +76,11 @@ final class RoomComposition {
             world.addSublayer(strip)
             lastStrip = strip
         }
-        monitors = Art.monitors.map { scrollingCode(in: geometry.rect($0, on: "desk"), fps: room.fps) }
-        monitors.forEach(world.addSublayer)
+        monitors = Art.monitors.map { monitor in
+            let screen = codeScreen(in: geometry.rect(monitor, on: "desk"))
+            world.addSublayer(screen.screen)
+            return screen.code
+        }
         occasions.build(in: world, geometry: geometry, frameRange: capped(room.fps))
         playback.fps = room.fps
         ticker.fps = room.fps
@@ -170,17 +176,26 @@ final class RoomComposition {
         for sublayer in layer.sublayers ?? [] { recap(sublayer, fps: fps) }
     }
 
-    /// Lines of "code" scrolling up a monitor, forever.
-    private func scrollingCode(in rect: CGRect, fps: Int) -> CALayer {
+    /// Moves every monitor's code up to `line` lines (2 points each), wrapping after a whole screen.
+    func showCode(line: Int) {
+        withoutAnimation {
+            for monitor in monitors { monitor.code.position.y = monitor.home + CGFloat(line * 2 % monitor.height) }
+        }
+    }
+
+    /// A screen of lines of "code", which only moves when Playback asks (`showCode`).
+    private func codeScreen(in rect: CGRect) -> (screen: CALayer, code: (code: CALayer, home: CGFloat, height: Int)) {
         let screen = CALayer()
+        screen.name = "monitor"
         screen.frame = rect
         screen.masksToBounds = true
         let lines = CALayer()
-        lines.frame = CGRect(x: 0, y: -rect.height, width: rect.width, height: rect.height * 2)  // a screen below, as it scrolls up one
+        lines.name = "code"
+        lines.frame = CGRect(x: 0, y: -rect.height, width: rect.width, height: rect.height * 2)  // a screen below, as it moves up one
         let palette: [UInt32] = [0x7ee787, 0x79c0ff, 0xff7b72, 0xd2a8ff, 0xe3b341]
         let rows = Int(rect.height) / 2
         let pattern = (0..<rows).map { _ in (indent: Int.random(in: 1...4), length: Int.random(in: 3...16), color: palette.randomElement()!) }
-        for copy in 0..<2 {  // two identical halves: scrolling by one half loops seamlessly
+        for copy in 0..<2 {  // two identical halves: moving up by one half (a screen) loops seamlessly
             for (row, line) in pattern.enumerated() {
                 let bar = CALayer()
                 bar.frame = CGRect(x: px(line.indent), y: rect.height * CGFloat(copy) + px(row * 2),
@@ -189,16 +204,8 @@ final class RoomComposition {
                 lines.addSublayer(bar)
             }
         }
-        // A whole point at a time: a smooth scroll lands between pixels, blurs the lines and redraws the bar every frame.
-        let scroll = CAKeyframeAnimation(keyPath: "position.y")
-        scroll.values = (0..<Int(rect.height)).map { lines.position.y + px($0) }
-        scroll.calculationMode = .discrete
-        scroll.duration = 8
-        scroll.repeatCount = .infinity
-        scroll.preferredFrameRateRange = capped(fps)
-        lines.add(scroll, forKey: "scroll")
         screen.addSublayer(lines)
-        return screen
+        return (screen, (lines, lines.position.y, Int(rect.height)))
     }
 
 }

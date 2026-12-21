@@ -108,8 +108,21 @@ final class Ticker {
         let now = max(target, time)
         let limit = max(now, (entries.values.map(\.next.due).min() ?? now) + frame)
         let due = entries.filter { $0.value.next.due <= limit }
-        for (key, entry) in due { entries[key] = entry.schedule(entry.next.due).map { Entry(schedule: entry.schedule, next: $0) } }
-        withoutAnimation { due.values.forEach { $0.next.apply() } }
+        // A schedule that wants changes faster than the cap skips the ones the cap dropped, as Core Animation does at a
+        // capped rate: only the latest due by now is applied (so a skipped blink still ends with the eyes open), and the
+        // next one is the first after now, so the schedule stays on its own grid instead of falling behind.
+        var applies: [@MainActor () -> Void] = []
+        for (key, entry) in due {
+            var apply = entry.next.apply
+            var next = entry.schedule(entry.next.due)
+            while let skipped = next, skipped.due <= now {
+                apply = skipped.apply
+                next = entry.schedule(skipped.due)
+            }
+            applies.append(apply)
+            entries[key] = next.map { Entry(schedule: entry.schedule, next: $0) }
+        }
+        withoutAnimation { applies.forEach { $0() } }
         lastApplied = now
         arm()
     }

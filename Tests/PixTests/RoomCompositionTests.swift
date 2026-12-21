@@ -33,46 +33,6 @@ import AmbientCore
 }
 
 @MainActor
-@Test func theMonitorsStayFullOfCodeThroughoutTheirScroll() throws {
-    let composition = RoomComposition(effects: RoutineEffects())
-    let host = CALayer()
-    composition.build(in: host, geometry: RoomGeometry(barWidth: CGFloat(Art.stripWidth)),
-                      room: Room(spot: .desk, activity: .coding, mood: .content, fps: 12))
-    let world = try #require(composition.world)
-    let lines = world.sublayers?.compactMap { $0.sublayers?.first { $0.animation(forKey: "scroll") != nil } } ?? []
-    #expect(lines.count == Art.monitors.count)
-    for code in lines {
-        let screen = try #require(code.superlayer).bounds
-        let scroll = try #require(code.animation(forKey: "scroll") as? CAKeyframeAnimation)
-        let ys = try #require(scroll.values as? [CGFloat])
-        for y in ys {
-            let shown = code.frame.offsetBy(dx: 0, dy: y - code.position.y)
-            #expect(shown.contains(screen), "at \(y), the code no longer covers the screen")
-        }
-    }
-    composition.stop()
-}
-
-@MainActor
-@Test func theMonitorCodeStepsAWholePointAtATimeAndLoopsSeamlessly() throws {
-    let composition = RoomComposition(effects: RoutineEffects())
-    let host = CALayer()
-    composition.build(in: host, geometry: RoomGeometry(barWidth: CGFloat(Art.stripWidth)),
-                      room: Room(spot: .desk, activity: .coding, mood: .content, fps: 12))
-    let world = try #require(composition.world)
-    let lines = world.sublayers?.compactMap { $0.sublayers?.first { $0.animation(forKey: "scroll") != nil } } ?? []
-    for code in lines {
-        let screen = try #require(code.superlayer).bounds
-        let scroll = try #require(code.animation(forKey: "scroll") as? CAKeyframeAnimation)
-        #expect(scroll.calculationMode == .discrete)
-        let ys = try #require(scroll.values as? [CGFloat])
-        #expect(zip(ys, ys.dropFirst()).allSatisfy { $1 - $0 == 1 }, "every step is one whole point")
-        #expect(ys.first == code.position.y && ys.last! + 1 - ys.first! == screen.height, "one more step is a screen: the loop's start again")
-    }
-    composition.stop()
-}
-
-@MainActor
 private final class RoomExecution {
     let zone = TimeZone(secondsFromGMT: 0)!
     var time = Date(timeIntervalSince1970: 86400 + 12 * 3600)  // 2 January 1970: New Year's Day would start the Occasion tour
@@ -159,7 +119,9 @@ func aNewFrameCapReachesEverythingThatLoopsInTheRoom(at spot: Spot) throws {
     let world = try #require(execution.composition.world)
     execution.composition.update(to: Room(spot: spot, activity: .other, mood: .content, fps: 6))
     let looping = loops(in: world)
-    #expect(looping.contains { $0.key == "flicker" } && looping.contains { $0.key == "scroll" })
+    #expect(looping.contains { $0.key == "flicker" })
+    #expect(!looping.contains { $0.key == "scroll" }, "the monitors move with the typing, on the ticker")
+    if spot == .desk { #expect(!looping.contains { $0.key == "frames" }, "so does the typing body") }
     if spot == .window { #expect(looping.contains { $0.key == "flap" } && looping.contains { $0.key == "twinkle" }) }
     for loop in looping {
         #expect(loop.animation.preferredFrameRateRange.maximum == 6, "\(loop.layer)'s \(loop.key) kept its old cap")
