@@ -125,13 +125,26 @@ func aNewFrameCapReachesEverythingThatLoopsInTheRoom(at spot: Spot) throws {
     let world = try #require(execution.composition.world)
     execution.composition.update(to: Room(spot: spot, activity: .other, mood: .content, fps: 6))
     let looping = loops(in: world)
-    #expect(looping.contains { $0.key == "flicker" })
+    #expect(!looping.contains { $0.key == "flicker" || $0.key == "flap" || $0.key == "fly" }, "the Occasion drawings run on the ticker")
     #expect(!looping.contains { $0.key == "scroll" }, "the monitors move with the typing, on the ticker")
     if spot == .desk { #expect(!looping.contains { $0.key == "frames" }, "so does the typing body") }
-    if spot == .window { #expect(looping.contains { $0.key == "flap" } && !looping.contains { $0.key == "twinkle" }, "the stars twinkle on the ticker") }
+    if spot == .window { #expect(!looping.contains { $0.key == "twinkle" }, "the stars twinkle on the ticker") }
     for loop in looping {
         #expect(loop.animation.preferredFrameRateRange.maximum == 6, "\(loop.layer)'s \(loop.key) kept its old cap")
     }
+}
+
+@MainActor
+@Test(arguments: [Spot.window, .desk])
+func noOccasionDrawingLoopsInCoreAnimationInTheHalloweenSeason(at spot: Spot) throws {
+    let execution = RoomExecution()
+    execution.time = ISO8601DateFormatter().date(from: "2026-10-30T22:00:00Z")!
+    execution.build(at: spot)
+    defer { execution.composition.stop() }
+    let world = try #require(execution.composition.world)
+    let sky = try #require(world.sublayers?.first { $0.name == "skyBox" }?.sublayers?.first { $0.name == "skyLife" })
+    #expect(spot != .window || sky.sublayers?.contains { ["bat", "bulb", "burst"].contains($0.name ?? "") } == true, "the window has its treats")
+    #expect(loops(in: world).isEmpty, "\(loops(in: world).map { "\($0.layer) \($0.key)" })")
 }
 
 @MainActor

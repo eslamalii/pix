@@ -33,7 +33,6 @@ final class RoomSky {
     private var drawn: Conditions?
     private var visible = false
     private var fps = 12
-    private var frameRange: CAFrameRateRange { capped(fps) }
 
     init(occasions: OccasionDrawings, ticker: Ticker, art: ArtFiles = ArtFiles()) {
         self.occasions = occasions
@@ -57,7 +56,7 @@ final class RoomSky {
         self.fps = fps
         let daylight = Daylight(hour: calendar.component(.hour, from: time))
         withoutAnimation { sky.colors = [color(daylight.sky.bottom), color(daylight.sky.top)] }
-        let treats = occasions.paint(daylight, at: time, calendar: calendar, frameRange: frameRange)
+        let treats = occasions.paint(daylight, at: time, calendar: calendar)
         conditions = Conditions(daylight: daylight, snows: Occasion.snows(inMonth: calendar.component(.month, from: time)),
                                 treats: treats, fps: fps)
         drawIfNeeded()
@@ -83,6 +82,7 @@ final class RoomSky {
     private func clearSkyLife() {
         keys.forEach(ticker.remove)
         keys = []
+        occasions.clearSky()
         skyLife.sublayers = nil
     }
 
@@ -91,37 +91,13 @@ final class RoomSky {
         var opacity: Float = 1
     }
 
-    /// Plays `look(f)`, for f the fraction of the way through a lap of `lap` seconds, on the ticker (ADR 0002) forever,
-    /// starting `offset` seconds in. `samples` per lap say how finely to look; only where the look differs from the
-    /// one before is a change scheduled, so a still stretch (a shooting star between flights) schedules nothing.
+    /// Plays `look(f)` on the ticker (ADR 0002) forever; see `Ticker.cycle`.
     private func cycle(_ layer: CALayer, every lap: Double, offset: Double, samples: Int, look: (Double) -> Look) {
-        let phase = (offset / lap).truncatingRemainder(dividingBy: 1)
-        var shown = look(0)
-        var changes: [(at: Double, look: Look)] = []
-        for j in 1...samples {
-            let f = Double(j) / Double(samples)
-            let next = look(j == samples ? 0 : f)
-            if next != shown { changes.append((f, next)) }
-            shown = next
-        }
-        let first = look(phase)
-        layer.position = first.position
-        layer.opacity = first.opacity
-        guard !changes.isEmpty else { return }
         let key = "sky\(ObjectIdentifier(layer).hashValue)"
         keys.append(key)
-        let begin = ticker.time - phase * lap
-        ticker.register(key) { [weak layer] after in
-            var n = max(0, Int(((after - begin) / lap).rounded(.down)))
-            while true {
-                for change in changes where begin + (Double(n) + change.at) * lap > after {
-                    return Ticker.Change(due: begin + (Double(n) + change.at) * lap) {
-                        layer?.position = change.look.position
-                        layer?.opacity = change.look.opacity
-                    }
-                }
-                n += 1
-            }
+        ticker.cycle(key, every: lap, offset: offset, samples: samples, look: look) { [weak layer] look in
+            layer?.position = look.position
+            layer?.opacity = look.opacity
         }
     }
 
@@ -180,7 +156,7 @@ final class RoomSky {
             break
         }
         if conditions?.snows == true { letItSnow(in: pane) }
-        occasions.fillSky(treats, at: daylight, in: skyLife, frameRange: frameRange)
+        occasions.fillSky(treats, at: daylight, in: skyLife)
     }
 
     /// Flakes drifting down past the window: one per 24 points of it, or per 48 below full frame rate (on battery).

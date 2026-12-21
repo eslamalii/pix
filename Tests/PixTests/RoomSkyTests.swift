@@ -13,11 +13,11 @@ private var skyCalendar: Calendar {
 @MainActor
 private func windowSky(ticker: Ticker = TickerWaits().ticker) -> (sky: RoomSky, world: CALayer, life: CALayer) {
     let world = CALayer()
-    let occasions = OccasionDrawings()
+    let occasions = OccasionDrawings(ticker: ticker)
     let sky = RoomSky(occasions: occasions, ticker: ticker)
     let geometry = RoomGeometry(barWidth: CGFloat(Art.stripWidth))
     sky.build(in: world, geometry: geometry)
-    occasions.build(in: world, geometry: geometry, frameRange: capped(12))
+    occasions.build(in: world, geometry: geometry)
     let box = world.sublayers!.first { $0.name == "skyBox" }!
     return (sky, world, box.sublayers!.first { $0.name == "skyLife" }!)
 }
@@ -58,7 +58,7 @@ private func windowSky(ticker: Ticker = TickerWaits().ticker) -> (sky: RoomSky, 
 }
 
 @MainActor
-@Test func visibleSkyAdoptsFrameCapsAndBatterySnowDensity() {
+@Test func visibleSkyHasNoAnimationsToCapAndThinsTheSnowOnBattery() {
     let (sky, world, life) = windowSky()
     let time = skyTime("2026-12-01T12:00:00Z")
     sky.show(true)
@@ -66,11 +66,7 @@ private func windowSky(ticker: Ticker = TickerWaits().ticker) -> (sky: RoomSky, 
     #expect(life.sublayers?.filter { $0.name == "flake" }.count == 10)
     sky.refresh(at: time, calendar: skyCalendar, fps: 6)
     #expect(life.sublayers?.filter { $0.name == "flake" }.count == 5)
-    for child in life.sublayers ?? [] {
-        for key in child.animationKeys() ?? [] {
-            #expect(child.animation(forKey: key)?.preferredFrameRateRange.maximum == 6)
-        }
-    }
+    #expect(life.sublayers?.allSatisfy { ($0.animationKeys() ?? []).isEmpty } == true, "the ticker moves the sky")
     withExtendedLifetime(world) {}
 }
 
@@ -79,11 +75,11 @@ private func windowSky(ticker: Ticker = TickerWaits().ticker) -> (sky: RoomSky, 
     let (sky, world, life) = windowSky()
     sky.show(true)
     sky.refresh(at: skyTime("2026-10-23T23:59:00Z"), calendar: skyCalendar, fps: 12)
-    #expect(life.sublayers?.contains { $0.animation(forKey: "fly") != nil } == false)
+    #expect(life.sublayers?.contains { $0.name == "bat" } == false)
     sky.refresh(at: skyTime("2026-10-24T00:00:00Z"), calendar: skyCalendar, fps: 12)
-    #expect(life.sublayers?.filter { $0.animation(forKey: "fly") != nil }.count == 3)
+    #expect(life.sublayers?.filter { $0.name == "bat" }.count == 3)
     sky.refresh(at: skyTime("2026-11-02T00:00:00Z"), calendar: skyCalendar, fps: 12)
-    #expect(life.sublayers?.contains { $0.animation(forKey: "fly") != nil } == false)
+    #expect(life.sublayers?.contains { $0.name == "bat" } == false)
     withExtendedLifetime(world) {}
 }
 
@@ -109,9 +105,9 @@ func anOccasionsOwnTreatShowsInTheWindowAtNightOnItsDay(time: String, key: Strin
     let (sky, world, life) = windowSky()
     sky.show(true)
     sky.refresh(at: skyTime(time), calendar: skyCalendar, fps: 12)
-    #expect((life.sublayers?.contains { $0.animation(forKey: key) != nil } == true) == shown)
+    #expect((life.sublayers?.contains { $0.name == key } == true) == shown)
     let other = key == "bulb" ? "burst" : "bulb"  // each Occasion draws only its own
-    #expect(life.sublayers?.contains { $0.animation(forKey: other) != nil } == false)
+    #expect(life.sublayers?.contains { $0.name == other } == false)
     withExtendedLifetime(world) {}
 }
 
@@ -120,10 +116,10 @@ func anOccasionsOwnTreatShowsInTheWindowAtNightOnItsDay(time: String, key: Strin
     let (sky, world, life) = windowSky()
     sky.show(true)
     sky.refresh(at: skyTime("2026-10-31T22:00:00Z"), calendar: skyCalendar, fps: 12)
-    #expect(life.sublayers?.filter { $0.animation(forKey: "fly") != nil }.count == 3)
-    #expect(life.sublayers?.contains { $0.animation(forKey: "bulb") != nil || $0.animation(forKey: "burst") != nil } == false)
+    #expect(life.sublayers?.filter { $0.name == "bat" }.count == 3)
+    #expect(life.sublayers?.contains { $0.name == "bulb" || $0.name == "burst" } == false)
     sky.refresh(at: skyTime("2026-10-31T12:00:00Z"), calendar: skyCalendar, fps: 12)
-    #expect(life.sublayers?.contains { $0.animation(forKey: "fly") != nil } == false)
+    #expect(life.sublayers?.contains { $0.name == "bat" } == false)
     withExtendedLifetime(world) {}
 }
 
@@ -260,6 +256,107 @@ func theSameNumberOfFlakesFallAtTwelveAndThirtyAndFewerBelowTwelve(fps: Int) {
         let (_, _, life, world) = skyWatching(time, fps: 6)
         let own = try #require(life.sublayers?.filter { ["star", "shootingStar", "cloud", "flake"].contains($0.name ?? "") })
         #expect(own.count >= 3 && own.allSatisfy { ($0.animationKeys() ?? []).isEmpty }, "\(time)")
+        withExtendedLifetime(world) {}
+    }
+}
+
+private struct Seen: Equatable {
+    var opacity: Float
+    var frame: CGRect
+    var contentsRect: CGRect
+}
+
+/// Fires the ticker up to `seconds` and records each layer's look every time it changes, with the time.
+@MainActor
+private func seen(_ layers: [CALayer], on waits: TickerWaits, for seconds: Double) -> [[(time: Double, look: Seen)]] {
+    func look(_ layer: CALayer) -> Seen { Seen(opacity: layer.opacity, frame: layer.frame, contentsRect: layer.contentsRect) }
+    var all = layers.map { [(time: waits.clock, look: look($0))] }
+    var fires = 0
+    while let target = waits.targets.last, target <= seconds, fires < 100_000 {
+        waits.fire()
+        fires += 1
+        for (i, layer) in layers.enumerated() where look(layer) != all[i].last!.look { all[i].append((waits.clock, look(layer))) }
+    }
+    return all
+}
+
+@MainActor
+@Test func coloredLightsTwinkleInFourStepsOverTheirPeriod() throws {
+    let (waits, _, life, world) = skyWatching("2026-12-25T22:00:00Z")
+    let bulbs = try #require(life.sublayers?.filter { $0.name == "bulb" })
+    #expect(bulbs.count == Int(life.bounds.width / 8))
+    for changes in seen(bulbs, on: waits, for: 30) {
+        let levels: [Float] = [1, 0.65, 0.3, 0.65]
+        let legal = Set((0..<4).map { [levels[$0], levels[($0 + 1) % 4]] })
+        #expect(zip(changes.dropFirst(), changes).allSatisfy { legal.contains([$1.look.opacity, $0.look.opacity]) })
+        #expect(Set(changes.map(\.look.opacity)) == [1, 0.65, 0.3])
+        let at = changes.dropFirst().map(\.time), steps = zip(at.dropFirst(), at).map { $0 - $1 }
+        #expect(steps.count > 8 && steps.allSatisfy { abs($0 - steps[0]) < 3e-3 && (0.25 - 3e-3...0.5 + 3e-3).contains($0) })  // four per 1-2 s
+    }
+    withExtendedLifetime(world) {}
+}
+
+@MainActor
+@Test func fireworksSwellInWholePointsAndFadeInStepsOverTheirPeriod() throws {
+    let (waits, _, life, world) = skyWatching("2027-01-01T22:00:00Z")
+    let bursts = try #require(life.sublayers?.filter { $0.name == "burst" })
+    #expect(bursts.count == 3)
+    for changes in seen(bursts, on: waits, for: 40) {
+        let looks = changes.map(\.look)
+        #expect(looks.allSatisfy { $0.frame.width == $0.frame.height && $0.frame.width == $0.frame.width.rounded() && $0.frame.origin.x == $0.frame.origin.x.rounded() && $0.frame.origin.y == $0.frame.origin.y.rounded() })
+        #expect(Set(looks.map(\.frame.width)) == [1, 2, 3, 4, 5, 6])  // 0.2 to 1.5 of 4 points
+        #expect(Set(looks.map(\.opacity)) == [1, 0.8, 0.4, 0])
+        // Each lap restarts at the smallest, brightest burst, and from there nothing shrinks or brightens until the next.
+        let starts = changes.indices.filter { $0 > 0 && changes[$0].look.frame.width < changes[$0 - 1].look.frame.width }
+        #expect(starts.count >= 10)
+        for (a, b) in zip(starts, starts.dropFirst()) {
+            #expect(changes[a].look.frame.width == 1 && changes[a].look.opacity == 1)
+            #expect(zip(changes[a..<b].dropFirst(), changes[a..<b]).allSatisfy { $0.look.frame.width >= $1.look.frame.width && $0.look.opacity <= $1.look.opacity })
+            #expect((2...3).contains(changes[b].time - changes[a].time + 1e-3), "a period lasts \(changes[b].time - changes[a].time)")
+        }
+    }
+    withExtendedLifetime(world) {}
+}
+
+@MainActor
+@Test func batsFlapEveryTwoTenthsAndFlyInWholePointsAcrossThePaneAndLoop() throws {
+    let (waits, _, life, world) = skyWatching("2026-10-31T22:00:00Z")
+    let bats = try #require(life.sublayers?.filter { $0.name == "bat" })
+    #expect(bats.count == 3)
+    let size = Halloween.bat, width = life.bounds.width
+    for changes in seen(bats, on: waits, for: 40) {
+        let flaps = zip(changes.dropFirst(), changes).filter { $0.look.contentsRect != $1.look.contentsRect }
+        #expect(flaps.count > 150 && Set(changes.map(\.look.contentsRect.origin.x)).count == 2)
+        let flapTimes = Set(changes.indices.dropFirst().filter { changes[$0].look.contentsRect != changes[$0 - 1].look.contentsRect }.map { (changes[$0].time * 1000).rounded() / 1000 })
+        #expect(flapTimes.contains { abs($0 - 0.2) < 2e-3 } && flapTimes.contains { abs($0 - 0.4) < 2e-3 })
+        let origins = changes.map(\.look.frame.origin)
+        #expect(origins.allSatisfy { $0.x == $0.x.rounded() && $0.y == $0.y.rounded() })
+        let moves = changes.indices.dropFirst().filter { changes[$0].look.frame.origin != changes[$0 - 1].look.frame.origin }
+        let wraps = moves.filter { origins[$0].x < origins[$0 - 1].x }
+        #expect(!wraps.isEmpty && wraps.allSatisfy { origins[$0].x == (-1.5 * size.width).rounded() && origins[$0 - 1].x >= width + size.width / 2 - 1 })
+        #expect(moves.filter { !wraps.contains($0) }.allSatisfy { origins[$0].x - origins[$0 - 1].x <= 1 })  // a point at a time
+        if wraps.count >= 2 {
+            let lap = changes[wraps[1]].time - changes[wraps[0]].time
+            #expect((9...14).contains(lap + 1e-2), "a lap lasts \(lap)")
+        }
+    }
+    withExtendedLifetime(world) {}
+}
+
+@MainActor
+@Test(arguments: ["2026-10-31T22:00:00Z", "2026-12-25T22:00:00Z", "2027-01-01T22:00:00Z"])
+func clearingTheSkyTakesTheOccasionsTreatsOffTheTicker(time: String) throws {
+    for stop in [false, true] {
+        let (waits, sky, life, world) = skyWatching(time)
+        let treats = try #require(life.sublayers?.filter { ["bat", "bulb", "burst"].contains($0.name ?? "") })
+        let keys = treats.flatMap { layer in ["flap", "fly", "bulb", "burst"].map { $0 + "\(ObjectIdentifier(layer).hashValue)" } }
+        #expect(!treats.isEmpty && treats.allSatisfy { $0.animationKeys() == nil } && keys.contains { waits.ticker.has($0) })
+        if stop { sky.stop() } else { sky.show(false) }
+        #expect(keys.allSatisfy { !waits.ticker.has($0) })
+        let before = treats.map { ($0.opacity, $0.frame, $0.contentsRect) }
+        waits.clock += 60
+        waits.works.forEach { $0() }
+        #expect(zip(treats, before).allSatisfy { ($0.opacity, $0.frame, $0.contentsRect) == $1 })
         withExtendedLifetime(world) {}
     }
 }

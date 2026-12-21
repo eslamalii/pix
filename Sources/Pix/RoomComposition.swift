@@ -17,7 +17,7 @@ final class RoomComposition {
     private var wakeGeneration = 0
     private var calendar: Calendar
     private var room: Room?
-    private lazy var occasions = OccasionDrawings(art: art)
+    private lazy var occasions = OccasionDrawings(art: art, ticker: ticker)
     private lazy var sky = RoomSky(occasions: occasions, ticker: ticker, art: art)
     private(set) var world: CALayer?
     /// Each monitor's code, where it rests and how tall a screen is.
@@ -81,7 +81,7 @@ final class RoomComposition {
             world.addSublayer(screen.screen)
             return screen.code
         }
-        occasions.build(in: world, geometry: geometry, frameRange: capped(room.fps))
+        occasions.build(in: world, geometry: geometry)
         playback.fps = room.fps
         ticker.fps = room.fps
         playback.build(in: world, geometry: geometry, at: start, mood: room.mood)

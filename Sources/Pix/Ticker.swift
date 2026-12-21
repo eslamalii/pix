@@ -129,3 +129,33 @@ final class Ticker {
         arm()
     }
 }
+
+extension Ticker {
+    /// Plays `look(f)`, for f the fraction of the way through a lap of `lap` seconds, forever, starting `offset` seconds
+    /// in: `apply` is given the look now, and then each look the lap changes to. `samples` per lap say how finely to look;
+    /// only where the look differs from the one before is a change scheduled, so a still stretch schedules nothing.
+    func cycle<Look: Equatable & Sendable>(_ key: String, every lap: Double, offset: Double, samples: Int, look: (Double) -> Look,
+                                apply: @escaping @MainActor (Look) -> Void) {
+        let phase = (offset / lap).truncatingRemainder(dividingBy: 1)
+        var shown = look(0)
+        var changes: [(at: Double, look: Look)] = []
+        for j in 1...samples {
+            let f = Double(j) / Double(samples)
+            let next = look(j == samples ? 0 : f)
+            if next != shown { changes.append((f, next)) }
+            shown = next
+        }
+        apply(look(phase))
+        guard !changes.isEmpty else { return }
+        let begin = time - phase * lap
+        register(key) { after in
+            var n = max(0, Int(((after - begin) / lap).rounded(.down)))
+            while true {
+                for change in changes where begin + (Double(n) + change.at) * lap > after {
+                    return Change(due: begin + (Double(n) + change.at) * lap) { apply(change.look) }
+                }
+                n += 1
+            }
+        }
+    }
+}
