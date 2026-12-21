@@ -266,7 +266,7 @@ Add to `~/.codex/hooks.json`, then run `/hooks` in Codex to trust:
 - **100% On-Device:** Pix **never connects to the internet**. No analytics, no telemetry.
 - **Zero Inspection:** Only detects frontmost app bundle ID (e.g. `com.apple.dt.Xcode`). Never reads screen or keystrokes.
 - **Featherlight:** Sleeps completely when display turns off or Pix is hidden.
-- **Measured CPU:** ~0.01% (Pix adds no measurable overhead to native TouchBarServer).
+- **Measured CPU:** with the Touch Bar lit, Pix at rest at the desk costs about 1.5% of one core in TouchBarServer (the macOS process that draws the bar) plus 0.3% in Pix itself (M1, on battery). The bar is only redrawn when something on it changes, and once the bar dims it costs nothing.
 
 ---
 
