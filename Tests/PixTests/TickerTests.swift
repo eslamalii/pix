@@ -187,6 +187,8 @@ final class TickerWaits {
                                       ticker: waits.ticker)
     composition.build(in: CALayer(), geometry: RoomGeometry(barWidth: CGFloat(Art.stripWidth)),
                       room: Room(spot: .couch, activity: .other, mood: .content, fps: 12))
+    waits.ticker.remove("restingBody")  // the couch's own loops (tested in RestingLooksTests) would add waits of their own
+    waits.ticker.remove("tv")
     for _ in 0..<2 { waits.fire() }  // the breath at 1.5 s, then the breath and the blink's shut eyes together at 3 s
     #expect(abs(waits.delays.last! - 0.1622) < 0.001)  // the eyes open 0.155 s later
     composition.update(to: Room(spot: .couch, activity: .other, mood: .content, fps: 3))

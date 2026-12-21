@@ -129,6 +129,17 @@ func aNewFrameCapReachesEverythingThatLoopsInTheRoom(at spot: Spot) throws {
 }
 
 @MainActor
+@Test(arguments: [Spot.couch, .call, .musicCorner])
+func atTheOtherSpotsTheRestingBodyTheTVAndTheRecordAreNoCoreAnimationLoops(at spot: Spot) throws {
+    let execution = RoomExecution()
+    execution.build(at: spot)
+    defer { execution.composition.stop() }
+    let world = try #require(execution.composition.world)
+    let keys = loops(in: world).map(\.key)
+    #expect(!keys.contains("frames") && !keys.contains("tv") && !keys.contains("turn"), "\(keys)")
+}
+
+@MainActor
 @Test func composedRefillUpdatesMugAndSteamAndMinuteCanRemoveSteamWithoutANewStep() throws {
     let execution = RoomExecution()
     execution.build()

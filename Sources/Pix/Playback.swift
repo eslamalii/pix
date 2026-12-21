@@ -24,8 +24,8 @@ final class Playback {
     private let ticker: Ticker
     private let art: ArtFiles
     private let rhythm: TypingRhythm
-    /// How fast the desk's typing body steps now (1, or 2 while an Agent works); nil when it isn't typing.
-    private var typingSpeed: Double?
+    /// The resting body the ticker is stepping now (its sheet and speed); nil when none is.
+    private var resting: String?
     /// The body Pix walks in during this step: with the mug held out in front while it carries it.
     private var walkBody = "walk"
     private(set) var step: Routine.Step?
@@ -84,6 +84,7 @@ final class Playback {
     func stop() {
         _ = takeOver()
         clearAmbient()
+        ticker.remove("tv")
         for layer in [pix, body, face, faceGlow, emote, hatLayer] { layer.removeAllAnimations() }
         ticker.remove("breath")
         ticker.remove("blink")
@@ -118,7 +119,7 @@ final class Playback {
     private func takeOver() -> Int {
         token += 1
         completed = false
-        stopTyping()
+        stopResting()
         delayed.forEach { $0() }
         delayed = []
         let x = pix.presentation()?.position.x ?? pix.position.x
@@ -227,7 +228,7 @@ final class Playback {
         blink(in: look.mood)
         clearAmbient()
         withoutAnimation { faceGlow.isHidden = !look.faceGlows }
-        if spot == .couch { tvLight() } else { faceGlow.removeAnimation(forKey: "tv") }
+        if spot == .couch { tvLight() } else { stopTVLight() }
         showSkyLife(spot == .window)
         for particle in look.particles {
             ambient += particle == "zzz" ? Particles.draw(particle, count: 2, every: 3.5, from: besideHead, in: pix, rise: 10, life: 2.5, fps: fps, art: art)
@@ -241,7 +242,7 @@ final class Playback {
         if look.body == "type" {
             type(speedUp: look.speedUp)
         } else if let body = look.body {
-            setBody(body, speedUp: look.speedUp)
+            rest(body, speedUp: look.speedUp)
         }
     }
 
@@ -322,7 +323,7 @@ final class Playback {
     /// Clears any ambient particles and face glow from resting at a Spot.
     private func resetRestingEffects() {
         clearAmbient()
-        faceGlow.removeAnimation(forKey: "tv")
+        stopTVLight()
         withoutAnimation { faceGlow.isHidden = true }
     }
 
@@ -392,7 +393,7 @@ final class Playback {
     /// Returns how long it plays (one pass if it loops forever).
     @discardableResult
     private func setBody(_ sheet: String, loops: Float = .infinity, speedUp: Double = 1) -> Double {
-        stopTyping()
+        stopResting()
         let frames = showSheet(sheet)
         let step = CAKeyframeAnimation(keyPath: "contentsRect")
         step.values = (0..<frames).map { NSValue(rect: slot($0, of: frames)) }
@@ -418,19 +419,36 @@ final class Playback {
         return frames
     }
 
-    private func stopTyping() {
+    private func stopResting() {
         ticker.remove("typing")
-        typingSpeed = nil
+        ticker.remove("restingBody")
+        resting = nil
+    }
+
+    /// A resting body (couch, call, music corner) loops its whole sheet on the ticker at the contract's speed. Already
+    /// resting in it at this speed, it carries on (a new Mood is no restart).
+    private func rest(_ sheet: String, speedUp: Double) {
+        let key = "\(sheet)@\(speedUp)"
+        guard resting != key else { return }
+        stopResting()
+        let frames = showSheet(sheet)
+        body.removeAnimation(forKey: "frames")
+        resting = key
+        ticker.loop("restingBody", every: Double(frames) / (Art.fps(of: sheet) * speedUp),
+                    (0..<frames).map { frame in
+                        (at: Double(frame) / Double(frames), apply: { @MainActor [body] in body.contentsRect = slot(frame, of: frames) })
+                    })
     }
 
     /// Pix types at the desk the way people do (`TypingRhythm`): in bursts the ticker steps the typing sheet at the
     /// contract's speed (doubled, and nonstop, while an Agent works), in pauses the hands hold the first frame. Each
     /// burst's start moves the monitors' code a line. Already typing at this speed, it carries on (a new Mood is no restart).
     private func type(speedUp: Double) {
-        guard typingSpeed != speedUp else { return }
+        guard resting != "type@\(speedUp)" else { return }
+        stopResting()
         let frames = showSheet("type")
         body.removeAnimation(forKey: "frames")
-        typingSpeed = speedUp
+        resting = "type@\(speedUp)"
         let rate = Art.fps(of: "type") * speedUp
         var rhythm = rhythm
         var queue: [Ticker.Change] = []
@@ -551,32 +569,35 @@ final class Playback {
 
     /// The screen's light on Pix's face while it watches from the couch: soft blues and whites, changing like a TV's.
     private func tvLight() {
-        let flicker = CAKeyframeAnimation(keyPath: "backgroundColor")
-        flicker.values = [color(0x79c0ff, 0.22), color(0xffffff, 0.16), color(0x5a7dff, 0.26), color(0xbfe3ff, 0.18),
-                          color(0xffd9a0, 0.14), color(0x79c0ff, 0.2)]
-        flicker.calculationMode = .discrete
-        flicker.duration = 3
-        flicker.repeatCount = .infinity
-        flicker.preferredFrameRateRange = frameRange
-        faceGlow.add(flicker, forKey: "tv")
+        guard !ticker.has("tv") else { return }  // already on: a relook is no restart
+        let colors = [color(0x79c0ff, 0.22), color(0xffffff, 0.16), color(0x5a7dff, 0.26), color(0xbfe3ff, 0.18),
+                      color(0xffd9a0, 0.14), color(0x79c0ff, 0.2)]
+        withoutAnimation { faceGlow.backgroundColor = colors[0] }
+        ticker.loop("tv", every: 3, colors.enumerated().map { index, tint in
+            (at: Double(index) / 6, apply: { @MainActor [faceGlow] in faceGlow.backgroundColor = tint })
+        })
+    }
+
+    /// Turns the TV's light off the face, back to the screens' blue.
+    private func stopTVLight() {
+        ticker.remove("tv")
+        withoutAnimation { faceGlow.backgroundColor = color(0x79c0ff, 0.22) }
     }
 
     /// The record turning: two glints stepping around its surface, half a turn apart.
     private func spinningRecord(_ record: CGRect) -> [CALayer] {
         guard let world else { return [] }
         let turn = 1.2
-        return [0.0, 0.5].map { phase in
+        let width = Int(record.width)
+        return [0.0, 0.5].enumerated().map { index, phase in
             let glint = CALayer()
-            glint.frame = CGRect(x: record.minX, y: record.minY, width: 1, height: 1)
+            let start = Int(phase * Double(width))  // half a turn on
+            glint.frame = CGRect(x: record.minX + CGFloat(start), y: record.minY, width: 1, height: 1)
             glint.backgroundColor = color(0x8f95a3)
-            let around = CAKeyframeAnimation(keyPath: "position.x")
-            around.values = (0..<Int(record.width)).map { record.minX + CGFloat($0) + 0.5 }
-            around.calculationMode = .discrete
-            around.duration = turn
-            around.repeatCount = .infinity
-            around.timeOffset = phase * turn
-            around.preferredFrameRateRange = frameRange
-            glint.add(around, forKey: "turn")
+            // One point at a time, as it turns; each glint's x is its layer's left edge.
+            ticker.loop("glint\(index)", every: turn, (0..<width).map { step in
+                (at: Double(step) / Double(width), apply: { @MainActor [glint] in glint.frame.origin.x = record.minX + CGFloat((start + step) % width) })
+            })
             world.addSublayer(glint)
             return glint
         }
@@ -603,6 +624,8 @@ final class Playback {
     }
 
     private func clearAmbient() {
+        ticker.remove("glint0")
+        ticker.remove("glint1")
         ambient.forEach { $0.removeFromSuperlayer() }
         ambient = []
     }

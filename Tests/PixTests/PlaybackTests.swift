@@ -72,13 +72,16 @@ private func playing(_ waits: PlaybackWaits, at spot: Spot = .window) -> (Playba
     withExtendedLifetime(world) {}
 }
 
+/// One of the record's two glints: a point in the room, not a drawing.
+private func isGlint(_ layer: CALayer) -> Bool { layer.bounds.size == CGSize(width: 1, height: 1) && layer.backgroundColor != nil }
+
 @MainActor
 @Test func relookInTheMusicCornerKeepsTheRecordSpinning() {
     let waits = PlaybackWaits()
     let (playback, world) = playing(waits, at: .musicCorner)
     playback.run(.idle(.musicCorner, .content))
     playback.run(.relook(.sleepy, at: .musicCorner))
-    #expect(world.sublayers?.filter { $0.animation(forKey: "turn") != nil }.count == 2)
+    #expect(world.sublayers?.filter(isGlint).count == 2)  // the glints run on the ticker, not on "turn"
     #expect(playback.step == .idle(.musicCorner, .content))
 }
 
@@ -120,7 +123,7 @@ private func playing(_ waits: PlaybackWaits, at spot: Spot = .window) -> (Playba
     let waits = PlaybackWaits()
     let (playback, world) = playing(waits, at: .desk)
     playback.run(.idle(.musicCorner, .content))
-    let glints = world.sublayers?.filter { $0.animation(forKey: "turn") != nil } ?? []
+    let glints = world.sublayers?.filter(isGlint) ?? []
     #expect(glints.count == 2)
     playback.run(.moment(.reaction(.pet)))
     #expect(glints.allSatisfy { $0.superlayer === world })
@@ -180,10 +183,10 @@ private func playing(_ waits: PlaybackWaits, at spot: Spot = .window) -> (Playba
     #expect(playback.pix.sublayers?.contains { $0.animation(forKey: "frames")?.preferredFrameRateRange.maximum == 6 } == true)
     playback.fps = 10
     #expect(waits.transactions.count == 2)
-    playback.run(.idle(.couch, .content))  // not the desk: its typing body is the ticker's, not a Core Animation loop
+    playback.run(.idle(.couch, .content))  // the couch's resting body is the ticker's, not a Core Animation loop
     momentDone()
     #expect(finished == 1)
-    #expect(playback.pix.sublayers?.contains { $0.animation(forKey: "frames")?.preferredFrameRateRange.maximum == 10 } == true)
+    #expect(playback.pix.sublayers?.contains { $0.animation(forKey: "frames") != nil } == false)  // the couch's body is the ticker's now
     withExtendedLifetime(world) {}
 }
 

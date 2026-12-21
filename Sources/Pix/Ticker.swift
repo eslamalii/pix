@@ -66,6 +66,8 @@ final class Ticker {
         }
     }
 
+    func has(_ key: String) -> Bool { entries[key] != nil }
+
     func remove(_ key: String) {
         guard entries.removeValue(forKey: key) != nil else { return }
         arm()
