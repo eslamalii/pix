@@ -43,12 +43,31 @@ import AmbientCore
     #expect(lines.count == Art.monitors.count)
     for code in lines {
         let screen = try #require(code.superlayer).bounds
-        let scroll = try #require(code.animation(forKey: "scroll") as? CABasicAnimation)
-        let by = try #require(scroll.byValue as? CGFloat)
-        for step in 0...4 {
-            let shown = code.frame.offsetBy(dx: 0, dy: by * CGFloat(step) / 4)
-            #expect(shown.contains(screen), "\(step)/4 of the way, the code no longer covers the screen")
+        let scroll = try #require(code.animation(forKey: "scroll") as? CAKeyframeAnimation)
+        let ys = try #require(scroll.values as? [CGFloat])
+        for y in ys {
+            let shown = code.frame.offsetBy(dx: 0, dy: y - code.position.y)
+            #expect(shown.contains(screen), "at \(y), the code no longer covers the screen")
         }
+    }
+    composition.stop()
+}
+
+@MainActor
+@Test func theMonitorCodeStepsAWholePointAtATimeAndLoopsSeamlessly() throws {
+    let composition = RoomComposition(effects: RoutineEffects())
+    let host = CALayer()
+    composition.build(in: host, geometry: RoomGeometry(barWidth: CGFloat(Art.stripWidth)),
+                      room: Room(spot: .desk, activity: .coding, mood: .content, fps: 12))
+    let world = try #require(composition.world)
+    let lines = world.sublayers?.compactMap { $0.sublayers?.first { $0.animation(forKey: "scroll") != nil } } ?? []
+    for code in lines {
+        let screen = try #require(code.superlayer).bounds
+        let scroll = try #require(code.animation(forKey: "scroll") as? CAKeyframeAnimation)
+        #expect(scroll.calculationMode == .discrete)
+        let ys = try #require(scroll.values as? [CGFloat])
+        #expect(zip(ys, ys.dropFirst()).allSatisfy { $1 - $0 == 1 }, "every step is one whole point")
+        #expect(ys.first == code.position.y && ys.last! + 1 - ys.first! == screen.height, "one more step is a screen: the loop's start again")
     }
     composition.stop()
 }

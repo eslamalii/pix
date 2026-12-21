@@ -183,8 +183,10 @@ final class RoomComposition {
                 lines.addSublayer(bar)
             }
         }
-        let scroll = CABasicAnimation(keyPath: "position.y")
-        scroll.byValue = rect.height
+        // A whole point at a time: a smooth scroll lands between pixels, blurs the lines and redraws the bar every frame.
+        let scroll = CAKeyframeAnimation(keyPath: "position.y")
+        scroll.values = (0..<Int(rect.height)).map { lines.position.y + px($0) }
+        scroll.calculationMode = .discrete
         scroll.duration = 8
         scroll.repeatCount = .infinity
         scroll.preferredFrameRateRange = capped(fps)
