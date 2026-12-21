@@ -128,7 +128,7 @@ func aNewFrameCapReachesEverythingThatLoopsInTheRoom(at spot: Spot) throws {
     #expect(looping.contains { $0.key == "flicker" })
     #expect(!looping.contains { $0.key == "scroll" }, "the monitors move with the typing, on the ticker")
     if spot == .desk { #expect(!looping.contains { $0.key == "frames" }, "so does the typing body") }
-    if spot == .window { #expect(looping.contains { $0.key == "flap" } && looping.contains { $0.key == "twinkle" }) }
+    if spot == .window { #expect(looping.contains { $0.key == "flap" } && !looping.contains { $0.key == "twinkle" }, "the stars twinkle on the ticker") }
     for loop in looping {
         #expect(loop.animation.preferredFrameRateRange.maximum == 6, "\(loop.layer)'s \(loop.key) kept its old cap")
     }
@@ -190,7 +190,7 @@ func atTheOtherSpotsTheRestingBodyTheTVAndTheRecordAreNoCoreAnimationLoops(at sp
     execution.build()
     defer { execution.composition.stop() }
     #expect(execution.composition.step == .pastime(.gaze))
-    #expect(execution.drawing("skyLife")?.sublayers?.filter { $0.animation(forKey: "drift") != nil }.count == 3)
+    #expect(execution.drawing("skyLife")?.sublayers?.filter { $0.name == "cloud" }.count == 3)
     execution.composition.play(.reaction(.pet))
     let beat = try #require(execution.beats.last)
     beat()
@@ -245,7 +245,7 @@ func atTheOtherSpotsTheRestingBodyTheTVAndTheRecordAreNoCoreAnimationLoops(at sp
     execution.composition.timeZoneChanged(zone)
     #expect(execution.reads == reads + 1)
     #expect(execution.observations.last?.1 == zone)
-    #expect(execution.drawing("skyLife")?.sublayers?.contains { $0.animation(forKey: "twinkle") != nil } == true)
+    #expect(execution.drawing("skyLife")?.sublayers?.contains { $0.name == "star" } == true)
     let step = execution.composition.step
     let transactions = execution.transactions.count
     execution.composition.update(to: Room(spot: .window, activity: .other, mood: .content, fps: 6))

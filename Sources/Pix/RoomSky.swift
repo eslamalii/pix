@@ -27,14 +27,17 @@ final class RoomSky {
     private let sky = CAGradientLayer(), skyBox = CALayer(), skyLife = CALayer()
     private let occasions: OccasionDrawings
     private let art: ArtFiles
+    private let ticker: Ticker
+    private var keys: [String] = []
     private var conditions: Conditions?
     private var drawn: Conditions?
     private var visible = false
     private var fps = 12
     private var frameRange: CAFrameRateRange { capped(fps) }
 
-    init(occasions: OccasionDrawings, art: ArtFiles = ArtFiles()) {
+    init(occasions: OccasionDrawings, ticker: Ticker, art: ArtFiles = ArtFiles()) {
         self.occasions = occasions
+        self.ticker = ticker
         self.art = art
     }
 
@@ -65,7 +68,7 @@ final class RoomSky {
         if visible {
             drawIfNeeded()
         } else {
-            skyLife.sublayers = nil
+            clearSkyLife()
             drawn = nil
         }
     }
@@ -76,6 +79,52 @@ final class RoomSky {
         conditions = nil
     }
 
+    /// Removes the sky's drawings and, with them, what the ticker changes: it must never touch a removed layer.
+    private func clearSkyLife() {
+        keys.forEach(ticker.remove)
+        keys = []
+        skyLife.sublayers = nil
+    }
+
+    private struct Look: Equatable {
+        var position: CGPoint
+        var opacity: Float = 1
+    }
+
+    /// Plays `look(f)`, for f the fraction of the way through a lap of `lap` seconds, on the ticker (ADR 0002) forever,
+    /// starting `offset` seconds in. `samples` per lap say how finely to look; only where the look differs from the
+    /// one before is a change scheduled, so a still stretch (a shooting star between flights) schedules nothing.
+    private func cycle(_ layer: CALayer, every lap: Double, offset: Double, samples: Int, look: (Double) -> Look) {
+        let phase = (offset / lap).truncatingRemainder(dividingBy: 1)
+        var shown = look(0)
+        var changes: [(at: Double, look: Look)] = []
+        for j in 1...samples {
+            let f = Double(j) / Double(samples)
+            let next = look(j == samples ? 0 : f)
+            if next != shown { changes.append((f, next)) }
+            shown = next
+        }
+        let first = look(phase)
+        layer.position = first.position
+        layer.opacity = first.opacity
+        guard !changes.isEmpty else { return }
+        let key = "sky\(ObjectIdentifier(layer).hashValue)"
+        keys.append(key)
+        let begin = ticker.time - phase * lap
+        ticker.register(key) { [weak layer] after in
+            var n = max(0, Int(((after - begin) / lap).rounded(.down)))
+            while true {
+                for change in changes where begin + (Double(n) + change.at) * lap > after {
+                    return Ticker.Change(due: begin + (Double(n) + change.at) * lap) {
+                        layer?.position = change.look.position
+                        layer?.opacity = change.look.opacity
+                    }
+                }
+                n += 1
+            }
+        }
+    }
+
     private func drawIfNeeded() {
         guard visible, let conditions, conditions != drawn else { return }
         fillSky(for: conditions.daylight, treats: conditions.treats)
@@ -84,7 +133,7 @@ final class RoomSky {
 
     /// Stars and a rare shooting star at night, drifting clouds by day, and snow in winter, clipped to the window pane.
     private func fillSky(for daylight: Daylight, treats: OccasionDrawings.SkyTreats?) {
-        skyLife.sublayers = nil
+        clearSkyLife()
         let pane = skyBox.bounds
         switch daylight {
         case .night:
@@ -92,48 +141,39 @@ final class RoomSky {
                 let star = pixelCrisp(art.image("emotes"))
                 star.contentsRect = emoteSlot("star")
                 star.frame = CGRect(x: .random(in: 0...(pane.width - 8)), y: .random(in: 4...(pane.height - 8)), width: 8, height: 8)
-                let twinkle = CAKeyframeAnimation(keyPath: "opacity")
-                twinkle.values = [0.3, 1, 0.3]
-                twinkle.duration = .random(in: 2...5)
-                twinkle.repeatCount = .infinity
-                twinkle.timeOffset = .random(in: 0...5)
-                twinkle.preferredFrameRateRange = frameRange
-                star.add(twinkle, forKey: "twinkle")
+                star.name = "star"
+                // 0.3 up to 1 and back over a random 2-5 s, in four steps of opacity.
+                let levels: [Float] = [0.3, 0.55, 0.8, 1, 0.8, 0.55]
+                cycle(star, every: .random(in: 2...5), offset: .random(in: 0...5), samples: 6) {
+                    Look(position: star.position, opacity: levels[Int($0 * 6 + 1e-9) % 6])
+                }
                 skyLife.addSublayer(star)
             }
             let streak = CALayer()
+            streak.name = "shootingStar"
             streak.bounds = CGRect(x: 0, y: 0, width: 4, height: 1)
             streak.backgroundColor = color(0xffffff)
-            streak.opacity = 0
             let every = Double.random(in: 90...120)  // a rare treat, for under a second
-            let fly = CAKeyframeAnimation(keyPath: "position")
-            fly.values = [CGPoint(x: pane.width * 0.2, y: pane.height - 2), CGPoint(x: pane.width * 0.6, y: 4), CGPoint(x: pane.width * 0.6, y: 4)]
-            fly.keyTimes = [0, 0.007, 1]
-            fly.duration = every
-            let fade = CAKeyframeAnimation(keyPath: "opacity")
-            fade.values = [1, 0, 0]
-            fade.keyTimes = [0, 0.007, 1]
-            fade.duration = every
-            let shooting = CAAnimationGroup()
-            shooting.animations = [fly, fade]
-            shooting.duration = every
-            shooting.repeatCount = .infinity
-            shooting.timeOffset = .random(in: 0...every)
-            shooting.preferredFrameRateRange = frameRange
-            streak.add(shooting, forKey: "shooting")
+            let from = CGPoint(x: pane.width * 0.2, y: pane.height - 2), to = CGPoint(x: pane.width * 0.6, y: 4)
+            let flight = 0.007  // of the lap
+            let points = Int(max(abs(to.x - from.x), abs(to.y - from.y)).rounded(.up))
+            cycle(streak, every: every, offset: .random(in: 0...every), samples: Int((4 * Double(points) / flight).rounded(.up))) { f in
+                let g = f / flight
+                guard g < 1 else { return Look(position: to, opacity: 0) }  // gone; nothing moves until the next flight
+                return Look(position: CGPoint(x: (from.x + (to.x - from.x) * g).rounded(), y: (from.y + (to.y - from.y) * g).rounded()),
+                            opacity: Float(1 - (g * 4).rounded(.down) / 4))
+            }
             skyLife.addSublayer(streak)
         case .day, .dawn:
             for i in 0..<3 {
                 let cloud = pixelCrisp(art.image("cloud"))
                 cloud.frame = CGRect(x: 0, y: CGFloat(4 + i * 4), width: Art.cloud.width, height: Art.cloud.height)
-                let drift = CABasicAnimation(keyPath: "position.x")
-                drift.fromValue = -Art.cloud.width
-                drift.toValue = pane.width + Art.cloud.width
-                drift.duration = .random(in: 50...90)
-                drift.repeatCount = .infinity
-                drift.timeOffset = .random(in: 0...90)
-                drift.preferredFrameRateRange = frameRange
-                cloud.add(drift, forKey: "drift")
+                cloud.name = "cloud"
+                let run = Int((pane.width + 2 * Art.cloud.width).rounded())  // a whole point per step, at today's speed
+                let duration = Double.random(in: 50...90)
+                cycle(cloud, every: duration, offset: .random(in: 0...90), samples: 2 * run) { f in
+                    Look(position: CGPoint(x: -Art.cloud.width + CGFloat(Int(Double(run) * f + 0.5 + 1e-9)), y: cloud.position.y))
+                }
                 skyLife.addSublayer(cloud)
             }
         case .dusk:
@@ -150,14 +190,13 @@ final class RoomSky {
             flake.bounds = CGRect(x: 0, y: 0, width: 1, height: 1)
             flake.backgroundColor = color(0xffffff, 0.85)
             let x = CGFloat.random(in: 0...pane.width)
-            let fall = CAKeyframeAnimation(keyPath: "position")
-            fall.values = [CGPoint(x: x, y: pane.height + 1), CGPoint(x: x + .random(in: -3...3), y: pane.height / 2), CGPoint(x: x, y: -1)]
-                .map { NSValue(point: $0) }
-            fall.duration = .random(in: 6...10)
-            fall.repeatCount = .infinity
-            fall.timeOffset = .random(in: 0...10)
-            fall.preferredFrameRateRange = frameRange
-            flake.add(fall, forKey: "fall")
+            flake.name = "flake"
+            let sway = CGFloat.random(in: -3...3), mid = pane.height / 2
+            let duration = Double.random(in: 6...10)
+            cycle(flake, every: duration, offset: .random(in: 0...10), samples: 8 * (Int(pane.height) + 2)) { f in
+                let down = f < 0.5 ? (pane.height + 1 + (mid - pane.height - 1) * 2 * f) : (mid + (-1 - mid) * (2 * f - 1))
+                return Look(position: CGPoint(x: (x + (f < 0.5 ? sway * 2 * f : sway * (2 - 2 * f))).rounded(), y: down.rounded()), opacity: 1)
+            }
             skyLife.addSublayer(flake)
         }
     }

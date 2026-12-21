@@ -18,7 +18,7 @@ final class RoomComposition {
     private var calendar: Calendar
     private var room: Room?
     private lazy var occasions = OccasionDrawings(art: art)
-    private lazy var sky = RoomSky(occasions: occasions, art: art)
+    private lazy var sky = RoomSky(occasions: occasions, ticker: ticker, art: art)
     private(set) var world: CALayer?
     /// Each monitor's code, where it rests and how tall a screen is.
     private var monitors: [(code: CALayer, home: CGFloat, height: Int)] = []
