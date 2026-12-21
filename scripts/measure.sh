@@ -6,7 +6,7 @@
 # animates).
 #   scripts/measure.sh [seconds] [label]      defaults: 300 seconds, "measurement"
 # Set the scene first (an app in front, battery or charger, the window in December, Pix hidden for a
-# baseline) and paste the row it prints into the README's table. The Touch Bar goes dark after ~60 s
+# baseline) and note the row it prints. The Touch Bar goes dark after ~60 s
 # without input and TouchBarServer then costs nothing, so keep the bar lit by nudging the mouse every
 # ~20 s (no clicks: a click changes the front app). To compare builds scene by scene, use
 # scripts/measure-touch-bar.sh.

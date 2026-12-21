@@ -56,7 +56,7 @@ final class RoomProps {
         world.addSublayer(lampGlow)
     }
 
-    func update(_ props: Props, fps: Int) {
+    func update(_ props: Props) {
         withoutAnimation {
             lampGlow.isHidden = !props.lampLit
             mugGone.isHidden = !props.mugAway

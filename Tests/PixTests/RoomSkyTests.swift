@@ -228,7 +228,7 @@ private func skyWatching(_ time: String, fps: Int = 1000) -> (waits: TickerWaits
 
 @MainActor
 @Test(arguments: [30, 12])
-func theSameNumberOfFlakesFallAtTwelveAndThirtyAndFewerBelowTwelve(fps: Int) {
+func theSameNumberOfFlakesFallAtTwelveAndThirty(fps: Int) {
     let (_, _, life, world) = skyWatching("2026-12-01T12:00:00Z", fps: fps)
     #expect(life.sublayers?.filter { $0.name == "flake" }.count == 10)
     withExtendedLifetime(world) {}

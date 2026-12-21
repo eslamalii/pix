@@ -22,7 +22,7 @@ Pix lives in a cozy pixel room on your Touch Bar and moves through the day in rh
 
 It blinks, waters its plant, turns on its desk lamp at dusk, steams when your Mac runs hot, hops when you plug in power, and greets you warmly when you return.
 
-Free, open source, 100% private, and featherlight (~**0.01% CPU**).
+Free, open source, 100% private, and featherlight (about **2% of one CPU core**, and nothing once the bar dims).
 
 ---
 

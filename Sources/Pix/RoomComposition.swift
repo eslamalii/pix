@@ -126,7 +126,7 @@ final class RoomComposition {
             default: break
             }
         }
-        propDrawing.update(props, fps: fps)
+        propDrawing.update(props)
         occasions.update(props)
         if let step { playback.run(step, walkBody: props.walkBody, occasion: props.occasion) }
         return step

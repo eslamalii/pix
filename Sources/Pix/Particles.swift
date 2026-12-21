@@ -9,7 +9,7 @@ enum Particles {
     /// (ADR 0002): whole points and stepped fades instead of Core Animation, which must never loop endlessly.
     static func draw(_ sprite: String, count: Int, every period: Double, from origin: CGPoint, in host: CALayer?,
                      rise: CGFloat = 8, life: Double = 2, ticker: Ticker, art: ArtFiles = ArtFiles()) -> [CALayer] {
-        make(sprite, count: count, every: period, from: origin, in: host, art: art) { particle, i, sway in
+        make(sprite, count: count, from: origin, in: host, art: art) { particle, i, sway in
             host?.addSublayer(particle)
             fly(particle, on: ticker, from: origin, sway: sway.rounded(), rise: rise, life: life, lap: max(period, life), start: Double(i) * period / Double(count))
         }
@@ -19,7 +19,7 @@ enum Particles {
     /// Moment ends when everything it started has.
     static func drawFinite(_ sprite: String, count: Int, every period: Double, from origin: CGPoint, in host: CALayer?,
                            rise: CGFloat = 8, life: Double = 2, flights: Float, fps: Int, art: ArtFiles = ArtFiles()) -> [CALayer] {
-        make(sprite, count: count, every: period, from: origin, in: host, art: art) { particle, i, sway in
+        make(sprite, count: count, from: origin, in: host, art: art) { particle, i, sway in
             let move = CAKeyframeAnimation(keyPath: "position")
             move.values = [origin, CGPoint(x: origin.x + sway / 2, y: origin.y + rise / 2), CGPoint(x: origin.x + sway, y: origin.y + rise)]
                 .map { NSValue(point: $0) }
@@ -40,7 +40,7 @@ enum Particles {
     }
 
     /// `count` invisible sprites at `origin`, each handed to `start` with its index and its sway.
-    private static func make(_ sprite: String, count: Int, every period: Double, from origin: CGPoint, in host: CALayer?, art: ArtFiles,
+    private static func make(_ sprite: String, count: Int, from origin: CGPoint, in host: CALayer?, art: ArtFiles,
                              start: (CALayer, Int, CGFloat) -> Void) -> [CALayer] {
         guard host != nil else { return [] }
         return (0..<count).map { i in
@@ -59,11 +59,11 @@ enum Particles {
 
     static func stop(_ particles: [CALayer], on ticker: Ticker) { particles.forEach { ticker.remove(key($0)) } }
 
-    /// One flight per `lap`, the first `start` seconds from now. Position is the straight path of today's keyframes
-    /// rounded to a whole point (one step up each time the rise passes a half point; the sway follows), and the fade
-    /// [0, 1, 1, 0] at [0, 0.15, 0.6, 1] of the life holds its in-between value at the middle of each ramp: half
-    /// visible from 0.075, full from 0.15, half again from 0.8 (the middle of the way out), gone, and back at the
-    /// origin, at the end of the life. A change is scheduled only where position or opacity actually differs.
+    /// One flight per `lap`, the first `start` seconds from now. Position is the straight line from the origin up `rise`
+    /// points and `sway` across, rounded to a whole point (one step up each time the rise passes a half point; the sway
+    /// follows), and the fade [0, 1, 1, 0] at [0, 0.15, 0.6, 1] of the life holds its in-between value at the middle of
+    /// each ramp: half visible from 0.075, full from 0.15, half again from 0.8 (the middle of the way out), gone, and
+    /// back at the origin, at the end of the life. A change is scheduled only where position or opacity actually differs.
     private static func fly(_ particle: CALayer, on ticker: Ticker, from origin: CGPoint, sway: CGFloat, rise: CGFloat, life: Double,
                             lap: Double, start: Double) {
         let steps = max(1, Int(rise))

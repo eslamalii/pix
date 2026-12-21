@@ -13,6 +13,31 @@ private extension Daylight {
     }
 }
 
+/// The window sky's drawings on the ticker, keeping their keys so all come off it before the layers go.
+@MainActor
+final class SkyCycles {
+    private let ticker: Ticker
+    private var keys: [String] = []
+
+    init(ticker: Ticker) { self.ticker = ticker }
+
+    /// Plays `appearance(f)` on a sky drawing's layer on the ticker forever, tracking the key for `clear`.
+    func cycle<Appearance: Equatable & Sendable>(_ layer: CALayer, _ name: String, every lap: Double, offset: Double, samples: Int,
+                                        appearance: (Double) -> Appearance, apply: @escaping @MainActor (CALayer, Appearance) -> Void) {
+        let key = Ticker.key(name, for: layer)
+        keys.append(key)
+        ticker.cycle(key, every: lap, offset: offset, samples: samples, appearance: appearance) { [weak layer] appearance in
+            if let layer { apply(layer, appearance) }
+        }
+    }
+
+    /// The sky's layers are going: nothing may change them now.
+    func clear() {
+        keys.forEach(ticker.remove)
+        keys = []
+    }
+}
+
 /// Owns the visible window's sky and all conditions that invalidate its drawings.
 /// Playback supplies visibility; the destination Spot never decides what is visible.
 @MainActor
@@ -27,7 +52,7 @@ final class RoomSky {
     private let sky = CAGradientLayer(), skyBox = CALayer(), skyLife = CALayer()
     private let occasions: OccasionDrawings
     private let art: ArtFiles
-    private let ticker: Ticker
+    private let cycles: SkyCycles
     private var conditions: Conditions?
     private var drawn: Conditions?
     private var visible = false
@@ -35,7 +60,7 @@ final class RoomSky {
 
     init(occasions: OccasionDrawings, ticker: Ticker, art: ArtFiles = ArtFiles()) {
         self.occasions = occasions
-        self.ticker = ticker
+        cycles = SkyCycles(ticker: ticker)
         self.art = art
     }
 
@@ -79,7 +104,7 @@ final class RoomSky {
 
     /// Removes the sky's drawings and, with them, what the ticker changes: it must never touch a removed layer.
     private func clearSkyLife() {
-        occasions.clearSky()
+        cycles.clear()
         skyLife.sublayers = nil
     }
 
@@ -90,7 +115,7 @@ final class RoomSky {
 
     /// Plays `appearance(f)` on the ticker (ADR 0002) forever; see `Ticker.cycle`.
     private func cycle(_ layer: CALayer, every lap: Double, offset: Double, samples: Int, appearance: (Double) -> Appearance) {
-        occasions.cycle(layer, "sky", every: lap, offset: offset, samples: samples, appearance: appearance) {
+        cycles.cycle(layer, "sky", every: lap, offset: offset, samples: samples, appearance: appearance) {
             $0.position = $1.position
             $0.opacity = $1.opacity
         }
@@ -140,7 +165,7 @@ final class RoomSky {
                 let cloud = pixelCrisp(art.image("cloud"))
                 cloud.frame = CGRect(x: 0, y: CGFloat(4 + i * 4), width: Art.cloud.width, height: Art.cloud.height)
                 cloud.name = "cloud"
-                let run = Int((pane.width + 2 * Art.cloud.width).rounded())  // a whole point per step, at today's speed
+                let run = Int((pane.width + 2 * Art.cloud.width).rounded())  // a whole point per step, a lap of the pane in 50-90 s
                 let duration = Double.random(in: 50...90)
                 cycle(cloud, every: duration, offset: .random(in: 0...90), samples: 2 * run) { f in
                     Appearance(position: CGPoint(x: -Art.cloud.width + CGFloat(Int(Double(run) * f + 0.5 + 1e-9)), y: cloud.position.y))
@@ -151,7 +176,7 @@ final class RoomSky {
             break
         }
         if conditions?.snows == true { letItSnow(in: pane) }
-        occasions.fillSky(treats, at: daylight, in: skyLife)
+        occasions.fillSky(treats, at: daylight, in: skyLife, cycles: cycles)
     }
 
     /// Flakes drifting down past the window: one per 24 points of it, or per 48 below full frame rate (on battery).
