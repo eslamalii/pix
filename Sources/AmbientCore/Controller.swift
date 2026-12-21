@@ -30,9 +30,9 @@ public struct Power: Equatable, Sendable {
     /// Running low on battery: Pix runs low with it.
     var low: Bool { onBattery && (level ?? 100) <= Rules.lowBattery }
 
-    /// Frames per second: pixel art needs no more than 12, and less power means fewer. A low battery gets the
-    /// fewest, like Low Power Mode: Pix rests to save it.
-    public var fps: Int { lowPowerMode || low ? 6 : onBattery ? 10 : 12 }
+    /// Frames per second: 30 on the charger for smooth walks, scrolls and hops (resting art steps at its own rate), and
+    /// less power means fewer. A low battery gets the fewest, like Low Power Mode: Pix rests to save it.
+    public var fps: Int { lowPowerMode || low ? 6 : onBattery ? 10 : 30 }
 }
 
 public enum Reaction: String, Sendable, CaseIterable { case wave, jump, shh, yawn, huff, dizzy, pet }

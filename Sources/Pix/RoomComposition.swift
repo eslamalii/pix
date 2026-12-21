@@ -148,7 +148,6 @@ final class RoomComposition {
     private func setFrameRate(_ fps: Int) {
         playback.fps = fps
         ticker.fps = fps
-        if let world { recap(world, fps: fps) }
     }
 
     func stop() {
@@ -162,18 +161,6 @@ final class RoomComposition {
         monitors = []
         self.world = nil
         room = nil
-    }
-
-    /// Re-adds everything that loops forever in `layer` and below with a new frame-rate cap (an added animation is
-    /// read-only, so each is a copy). Every drawing caps its animations as it starts them; this is the one place a cap
-    /// change reaches them. Finite animations keep theirs: they carry Step completion and end soon anyway.
-    private func recap(_ layer: CALayer, fps: Int) {
-        for key in layer.animationKeys() ?? [] {
-            guard let animation = layer.animation(forKey: key)?.copy() as? CAAnimation, animation.repeatCount == .infinity else { continue }
-            animation.preferredFrameRateRange = capped(fps)
-            layer.add(animation, forKey: key)
-        }
-        for sublayer in layer.sublayers ?? [] { recap(sublayer, fps: fps) }
     }
 
     /// Moves every monitor's code up to `line` lines (2 points each), wrapping after a whole screen.

@@ -44,6 +44,7 @@ private final class RoomExecution {
     var deadlines: [Date] = []
     var cancellations = 0
     var garden = Garden()
+    var placedOn: String?  // the day Pix has placed its Occasion Props: set, there is no tour to walk it off
     var captions: [Caption] = []
     var observations: [(Date, TimeZone)] = []
     var saves: [Routine.Saved] = []
@@ -51,7 +52,7 @@ private final class RoomExecution {
     let geometry = RoomGeometry(barWidth: CGFloat(Art.stripWidth))
     lazy var composition: RoomComposition = {
         let composition = RoomComposition(
-            routine: Routine(timeZone: zone, random: { 0 }, saved: .init(garden: garden), thirstRandom: { 0 }),
+            routine: Routine(timeZone: zone, random: { 0 }, saved: .init(garden: garden, occasionPropsPlacedOn: placedOn), thirstRandom: { 0 }),
             effects: RoutineEffects(now: { self.reads += 1; return self.time }, wake: { deadline, work in
                 self.wakes.append(work)
                 self.deadlines.append(deadline)
@@ -69,9 +70,9 @@ private final class RoomExecution {
         return composition
     }()
 
-    func build(at spot: Spot = .desk) {
+    func build(at spot: Spot = .desk, mood: Mood = .content, fps: Int = 12, agentWorking: Bool = false, hot: Bool = false) {
         composition.build(in: host, geometry: geometry,
-                          room: Room(spot: spot, activity: .other, mood: .content, fps: 12))
+                          room: Room(spot: spot, activity: .other, mood: mood, fps: hot ? min(6, fps) : fps, agentWorking: agentWorking, hot: hot))
     }
 
     /// The Stroll's walk is the ticker's: fires its waits until the walk has arrived.
@@ -115,22 +116,57 @@ private func loops(in layer: CALayer) -> [(layer: String, key: String, animation
     return own + (layer.sublayers ?? []).flatMap { loops(in: $0) }
 }
 
+/// Nothing in the Room loops forever on Core Animation: at every Spot and Mood, with and without an Agent working,
+/// with the Mac hot, on an ordinary day and in each Occasion's night. Each day has its Occasion Props already placed
+/// (`placedOn`), so no tour walks Pix off and every Spot is built where it is meant to be.
 @MainActor
-@Test(arguments: [Spot.window, .desk])
-func aNewFrameCapReachesEverythingThatLoopsInTheRoom(at spot: Spot) throws {
+@Test(arguments: ["2026-06-15T22:00:00Z", "2026-10-30T22:00:00Z", "2026-12-25T22:00:00Z", "2027-01-01T22:00:00Z"])
+func nothingInTheRoomLoopsForeverOnCoreAnimation(time: String) {
+    let spots: [Spot] = [.desk, .call, .couch, .musicCorner, .window]
+    for spot in spots {
+        for mood in Mood.allCases {
+            for (agentWorking, hot) in [(false, false), (true, false), (false, true)] {
+                let execution = RoomExecution()
+                execution.time = ISO8601DateFormatter().date(from: time)!
+                execution.placedOn = String(time.prefix(10))
+                execution.build(at: spot, mood: mood, fps: 30, agentWorking: agentWorking, hot: hot)
+                let looping = loops(in: execution.composition.world!).map { "\($0.layer) \($0.key)" }
+                #expect(looping.isEmpty, "\(time) \(spot) \(mood) agent \(agentWorking) hot \(hot): \(looping)")
+                execution.composition.stop()
+            }
+        }
+    }
+}
+
+@MainActor
+@Test func walkingToASpotAndOnAnErrandLoopsNothingForeverAndKeepsTheFpsCap() throws {
+    for (fps, other) in [(30, Spot.window), (10, .couch)] {
+        let execution = RoomExecution()
+        execution.build(at: .desk, fps: fps)
+        defer { execution.composition.stop() }
+        let world = try #require(execution.composition.world)
+        execution.composition.update(to: Room(spot: other, activity: .other, mood: .content, fps: fps))  // a walk to a Spot
+        #expect(execution.composition.step == .walk(to: other))
+        try expectFiniteWalk(in: world, execution.composition.pix, fps: fps)
+    }
     let execution = RoomExecution()
-    execution.time = ISO8601DateFormatter().date(from: "2026-10-30T22:00:00Z")!  // a night in the Halloween season, not an Occasion (no tour): glows, bats and stars
-    execution.build(at: spot)
+    execution.build(at: .desk, fps: 30)
     defer { execution.composition.stop() }
-    let world = try #require(execution.composition.world)
-    execution.composition.update(to: Room(spot: spot, activity: .other, mood: .content, fps: 6))
-    let looping = loops(in: world)
-    #expect(!looping.contains { $0.key == "flicker" || $0.key == "flap" || $0.key == "fly" }, "the Occasion drawings run on the ticker")
-    #expect(!looping.contains { $0.key == "scroll" }, "the monitors move with the typing, on the ticker")
-    if spot == .desk { #expect(!looping.contains { $0.key == "frames" }, "so does the typing body") }
-    if spot == .window { #expect(!looping.contains { $0.key == "twinkle" }, "the stars twinkle on the ticker") }
-    for loop in looping {
-        #expect(loop.animation.preferredFrameRateRange.maximum == 6, "\(loop.layer)'s \(loop.key) kept its old cap")
+    execution.time += 30
+    let wake = try #require(execution.wakes.last)
+    wake()
+    #expect(execution.composition.step == .errand(.refillMug))  // walking to the coffee machine
+    try expectFiniteWalk(in: execution.composition.world!, execution.composition.pix, fps: 30)
+}
+
+/// A walk's animations repeat a finite number of times (the bounce and the body cover the walk) at the fps cap.
+@MainActor
+private func expectFiniteWalk(in world: CALayer, _ pix: CALayer, fps: Int) throws {
+    #expect(loops(in: world).isEmpty, "\(loops(in: world).map(\.key))")
+    let body = try #require(pix.sublayers?.first)
+    for (layer, key) in [(body, "frames"), (pix, "bounce"), (pix, "slide-position.x")] {
+        let animation = try #require(layer.animation(forKey: key), "\(key) is walking")
+        #expect(animation.repeatCount.isFinite && animation.preferredFrameRateRange.maximum == Float(fps), "\(key): \(animation.repeatCount) at \(animation.preferredFrameRateRange.maximum)")
     }
 }
 

@@ -67,6 +67,20 @@ private final class DeskScene {
 }
 
 @MainActor
+@Test func onTheChargerAt30fpsTheTypingStillStepsAtItsArtRate() {
+    let scene = DeskScene(fps: 30)
+    let rate = Art.fps(of: "type")
+    var changes: [Double] = []
+    var last = scene.frame
+    scene.run(until: 2) { time in
+        if scene.frame != last { changes.append(time); last = scene.frame }
+    }
+    #expect(changes.count >= Int(rate) - 1, "typing moves on")
+    #expect(zip(changes, changes.dropFirst()).allSatisfy { abs($1 - $0 - 1 / rate) < 1e-6 }, "a frame every 1/\(rate) s, not every 1/30")
+    scene.composition.stop()
+}
+
+@MainActor
 @Test func theMonitorsMoveOneLinePerBurstTogetherAndNeverInAPause() {
     let scene = DeskScene()
     var seen: [(time: Double, lines: [Int])] = []

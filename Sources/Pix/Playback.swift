@@ -219,7 +219,7 @@ final class Playback {
             resetRestingEffects()
             showSkyLife(pastime == .gaze)
         }
-        setBody(pastime.body)
+        rest(pastime.body, speedUp: 1)  // loops on the ticker until a body takes over
         breathe(true)
         after(2, token: mine) { [weak self] in self?.finish() }
     }
@@ -282,7 +282,7 @@ final class Playback {
     private func stop(body: String?, restLook: RestLook) {
         let mine = takeOver()
         apply(restLook, at: .window)
-        setBody("idle")
+        rest("idle", speedUp: 1)  // loops on the ticker until the next body takes over
         breathe(true)
         look(-1)
         after(0.5, token: mine) { [weak self] in
@@ -372,7 +372,7 @@ final class Playback {
             }
             return
         }
-        startWalking(speedUp: kind.speedUp)  // loops forever, so it stays outside the completion's transaction
+        startWalking(speedUp: kind.speedUp, for: duration)  // outside the completion's transaction: the move's alone ends the walk
 
         transaction(token: mine, then: { [weak self] in
             guard let self else { return }
@@ -436,9 +436,9 @@ final class Playback {
     }
 
     /// Shows a body sheet and steps through its frames (as many as the image is wide) at the contract's speed.
-    /// Returns how long it plays (one pass if it loops forever).
+    /// Returns how long it plays.
     @discardableResult
-    private func setBody(_ sheet: String, loops: Float = .infinity, speedUp: Double = 1) -> Double {
+    private func setBody(_ sheet: String, loops: Float, speedUp: Double = 1) -> Double {
         stopResting()
         let frames = showSheet(sheet)
         let step = CAKeyframeAnimation(keyPath: "contentsRect")
@@ -448,13 +448,19 @@ final class Playback {
         step.repeatCount = loops
         step.preferredFrameRateRange = frameRange
         body.add(step, forKey: "frames")
-        return step.duration * Double(loops.isFinite ? loops : 1)
+        return step.duration * Double(loops)
     }
+
+    /// How many passes of a body sheet cover `seconds` (nothing on Core Animation repeats forever).
+    private func loops(of sheet: String, covering seconds: Double, speedUp: Double = 1) -> Float {
+        Float((seconds * Art.fps(of: sheet) * speedUp / Double(frameCount(of: sheet))).rounded(.up))
+    }
+
+    private func frameCount(of sheet: String) -> Int { max(1, (art.image("pix-\(sheet)")?.width ?? Art.frame) / Art.frame) }
 
     /// Shows a body sheet on its first frame; returns how many frames it has.
     private func showSheet(_ sheet: String) -> Int {
-        let image = art.image("pix-\(sheet)")
-        let frames = max(1, (image?.width ?? Art.frame) / Art.frame)
+        let image = art.image("pix-\(sheet)"), frames = frameCount(of: sheet)
         let hatChanges = Art.wearsHat(sheet) != Art.wearsHat(bodySheet)
         bodySheet = sheet
         if hatChanges { showHat() }
@@ -565,21 +571,23 @@ final class Playback {
         pix.add(hop, forKey: "hop")
     }
 
-    /// The walk cycle with its bounce, eyes leading. Both loop forever.
-    private func startWalking(speedUp: Double = 1) {
+    /// The walk cycle with its bounce, eyes leading; both repeat enough to cover the walk's `duration`.
+    private func startWalking(speedUp: Double, for duration: Double) {
         look(1)
-        bounce(stepEvery: setBody(walkBody, speedUp: speedUp) / 2)
+        let passes = loops(of: walkBody, covering: duration, speedUp: speedUp)
+        let cycle = setBody(walkBody, loops: passes, speedUp: speedUp) / Double(passes)
+        bounce(stepEvery: cycle / 2, for: duration)
     }
 
     /// Up a point on every footstep while walking. The head never moves inside a frame, so the bob happens here:
     /// each step is three walk frames, and Pix is up on the third, as one foot passes the other.
-    private func bounce(stepEvery step: Double) {
+    private func bounce(stepEvery step: Double, for duration: Double) {
         let bob = CAKeyframeAnimation(keyPath: "position.y")
         bob.values = [px(Art.floor), px(Art.floor) + 1]
         bob.keyTimes = [0, NSNumber(value: 2.0 / 3), 1]
         bob.calculationMode = .discrete
         bob.duration = step
-        bob.repeatCount = .infinity
+        bob.repeatCount = Float((duration / step).rounded(.up))
         bob.preferredFrameRateRange = frameRange
         pix.add(bob, forKey: "bounce")
     }
