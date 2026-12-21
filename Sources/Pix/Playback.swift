@@ -29,8 +29,16 @@ final class Playback {
     /// The body Pix walks in during this step: with the mug held out in front while it carries it.
     private var walkBody = "walk"
     private(set) var step: Routine.Step?
-    /// The cap for animations started from now on; RoomComposition re-caps what already loops.
-    var fps = 12
+    /// Where the Stroll's walk is headed, while "strollSteps" is on the ticker.
+    private var strollEnd: CGFloat = 0
+    /// The cap for animations started from now on (nothing loops on Core Animation). A new one also re-paces a Stroll
+    /// that is walking.
+    var fps = 12 {
+        didSet {
+            guard ticker.has("strollSteps"), RoomGeometry.strollPace(fps: fps) != RoomGeometry.strollPace(fps: oldValue) else { return }
+            stepStroll(to: strollEnd, token: token)
+        }
+    }
     var hat: Hat? { didSet { showHat() } }
     var onFinished: () -> Void = {}
     var showSkyLife: (Bool) -> Void = { _ in }
@@ -123,7 +131,7 @@ final class Playback {
         stopResting()
         delayed.forEach { $0() }
         delayed = []
-        let x = ticker.has("strollSteps") ? pix.position.x : pix.presentation()?.position.x ?? pix.position.x
+        let x = current(pix, "position.x") as? CGFloat ?? pix.position.x
         withoutAnimation { pix.position.x = x }
         pix.removeAnimation(forKey: "slide-position.x")
         pix.removeAnimation(forKey: "hop")
@@ -366,7 +374,7 @@ final class Playback {
             pix.transform = toX < fromX ? facingLeft : CATransform3DIdentity
         }
         if case .stroll = kind {
-            stroll(from: fromX, to: toX, token: mine)
+            stroll(to: toX, token: mine)
             if let scrollTarget {
                 slide(world, keyPath: "position.x", to: scrollTarget, duration: duration)
             }
@@ -389,9 +397,9 @@ final class Playback {
 
     /// The Stroll's walk on the ticker: one whole point a step at the fps' pace, the walk body and the footstep bounce
     /// stepping with it. The last step finishes the walk (once, and only if nothing has taken over).
-    private func stroll(from fromX: CGFloat, to toX: CGFloat, token mine: Int) {
+    private func stroll(to toX: CGFloat, token mine: Int) {
         look(1)
-        let frames = showSheet(walkBody), pace = RoomGeometry.strollPace(fps: fps)
+        let frames = showSheet(walkBody)
         body.removeAnimation(forKey: "frames")
         let cycle = Double(frames) / Art.fps(of: walkBody)
         ticker.loop("strollBody", every: cycle, (0..<frames).map { frame in
@@ -400,6 +408,13 @@ final class Playback {
         let pix = pix
         let bob: (CGFloat) -> @MainActor () -> Void = { rise in { pix.position.y = px(Art.floor) + rise } }
         ticker.loop("strollBounce", every: cycle / 2, [(0, bob(0)), (2.0 / 3, bob(1))])  // as `bounce(stepEvery:)`: a step is half the cycle, up for its last third
+        stepStroll(to: toX, token: mine)
+    }
+
+    /// The Stroll's steps from where Pix stands, at the pace the fps allows now.
+    private func stepStroll(to toX: CGFloat, token mine: Int) {
+        strollEnd = toX
+        let pix = pix, fromX = pix.position.x, pace = RoomGeometry.strollPace(fps: fps)
         let start = ticker.time, steps = Int(abs(toX - fromX).rounded(.up)), sign: CGFloat = toX < fromX ? -1 : 1
         ticker.register("strollSteps") { [weak self] after in
             let step = Int(((after - start) * pace + 1e-9).rounded(.down)) + 1
@@ -685,8 +700,15 @@ final class Playback {
         ambient = []
     }
 
+    /// `layer`'s value as it is now: what is on screen mid-slide, else the model's (the presentation lags a model just set
+    /// until its transaction commits).
+    private func current(_ layer: CALayer, _ keyPath: String) -> Any? {
+        let sliding = layer.animation(forKey: "slide-\(keyPath)") != nil
+        return (sliding ? layer.presentation() ?? layer : layer).value(forKeyPath: keyPath)
+    }
+
     private func slide(_ layer: CALayer, keyPath: String, to value: CGFloat, duration: Double) {
-        let from = layer.presentation()?.value(forKeyPath: keyPath) ?? layer.value(forKeyPath: keyPath)
+        let from = current(layer, keyPath)
         withoutAnimation { layer.setValue(value, forKeyPath: keyPath) }
         let move = CABasicAnimation(keyPath: keyPath)
         move.fromValue = from

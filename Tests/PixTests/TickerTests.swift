@@ -216,3 +216,30 @@ final class TickerWaits {
     waits.fire()
     #expect(seen.map(\.0) == ["tick", "breath"] && abs(seen[1].1 - 1.5) < 1e-9)  // at its original time
 }
+
+/// Two schedules due together, each dropping or replacing the other: whichever runs first, the other's collected change
+/// never does (a Dictionary's order differs from one launch to the next, so neither test says which).
+@MainActor
+@Test(arguments: [false, true])
+func aChangeThatRemovesOrReplacesAnotherScheduleDropsItsChangeFromTheSameBatch(replaces: Bool) {
+    let waits = TickerWaits()
+    var ran = 0
+    for (key, other) in [("a", "b"), ("b", "a")] {
+        waits.ticker.loop(key, every: 10, [(0.5, {
+            ran += 1
+            if replaces { waits.ticker.loop(other, every: 10, [(0.9, {})]) } else { waits.ticker.remove(other) }
+        })])
+    }
+    waits.fire()
+    #expect(ran == 1)
+}
+
+@MainActor
+@Test func stoppingFromInsideAChangeLeavesNoCapOnTheNextStart() {
+    let waits = TickerWaits()
+    waits.ticker.fps = 1
+    waits.ticker.loop("a", every: 10, [(0.5, { waits.ticker.stop() })])
+    waits.fire()  // at 5 s
+    waits.ticker.loop("b", every: 1, [(0.5, {})])
+    #expect(waits.delays.last == 0.5)
+}

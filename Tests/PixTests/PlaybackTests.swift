@@ -413,3 +413,78 @@ func theStrollMovesOnePointAStepAtThePaceTheFpsAllows(fps: Int) {
     scene.nextStep()
     #expect(abs(scene.x - stood) == 1)
 }
+
+private let windowLook = RestLook(spot: .window, mood: .content)
+
+/// The last step drops the bounce from the ticker: a bounce due with it must not run after and leave Pix in the air.
+@MainActor
+@Test(arguments: [6, 10])
+func aFinishedStrollLeavesPixOnTheFloorWhenTheStopStartsAtOnce(fps: Int) {
+    // Every start a point apart, so the last step meets every phase of the bounce.
+    for end in [WindowEnd.left, .right] {
+        for shift in 0..<12 {
+            let scene = StrollScene(fps: fps)
+            scene.playback.onFinished = { [unowned scene] in scene.playback.run(.stop(at: end, body: nil, windowLook)) }
+            scene.playback.pix.position.x += CGFloat(shift)
+            scene.playback.run(.stroll(to: end))
+            while scene.walking { scene.ticks.fire() }
+            #expect(scene.playback.pix.position.y == px(Art.floor), "\(end), \(shift) points over")
+        }
+    }
+}
+
+/// Only a committed layer tree has a presentation that lags the model, so this one is hosted in a window.
+@MainActor
+@Test func theStopAfterAStrollStandsWhereTheStrollEnded() {
+    _ = NSApplication.shared
+    let scene = StrollScene(fps: 12)
+    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 700, height: 30), styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView!.wantsLayer = true
+    window.contentView!.layer!.addSublayer(scene.world)
+    window.orderFront(nil)
+    defer { window.close() }
+    func commit() {
+        CATransaction.flush()
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.001))
+    }
+    commit()
+    #expect(scene.playback.pix.presentation() != nil, "the tree isn't committed: this test would prove nothing")
+    scene.playback.onFinished = { [unowned scene] in scene.playback.run(.stop(at: .left, body: nil, windowLook)) }
+    while scene.walking {
+        scene.nextStep()
+        commit()
+    }
+    #expect(scene.x == scene.to)
+}
+
+@MainActor
+@Test(arguments: [10, 6])
+func aStrollThatLosesTheChargerMidWayStillMovesAPointAStepAndArrivesOnce(fps: Int) {
+    let scene = StrollScene(fps: 30)
+    for _ in 0..<20 { scene.nextStep() }
+    scene.playback.fps = fps
+    scene.ticks.ticker.fps = fps
+    var last = scene.x
+    while scene.walking {
+        scene.nextStep()
+        #expect(abs(scene.x - last) <= 1 + 1e-6)
+        last = scene.x
+    }
+    scene.ticks.fire()
+    #expect(scene.finished == 1 && scene.x == scene.to)
+}
+
+@MainActor
+@Test func aStrollThatGetsTheChargerMidWaySpeedsUp() {
+    let scene = StrollScene(fps: 6)
+    for _ in 0..<20 { scene.nextStep() }
+    scene.playback.fps = 30
+    scene.ticks.ticker.fps = 30
+    let start = scene.ticks.clock, from = scene.x
+    for _ in 0..<60 { scene.nextStep() }
+    #expect(abs(abs(scene.x - from) - 60) < 1e-6)
+    #expect(abs(scene.ticks.clock - start - 5) < 0.1, "12 points a second: \(scene.ticks.clock - start)")
+    while scene.walking { scene.nextStep() }
+    #expect(scene.finished == 1 && scene.x == scene.to)
+}

@@ -21,6 +21,8 @@ final class Ticker {
 
     private let wait: @MainActor (Double, @escaping @MainActor () -> Void) -> (() -> Void)
     private var entries: [String: Entry] = [:]
+    /// The changes collected to apply now and not applied yet: a schedule replaced or dropped meanwhile takes its own out.
+    private var batch: [String: @MainActor () -> Void] = [:]
     private let clock: @MainActor () -> Double
     private var origin: Double
     private var lastApplied: Double?
@@ -46,6 +48,7 @@ final class Ticker {
 
     /// Runs `schedule` under `key`, in place of any earlier one. It is asked from now on.
     func register(_ key: String, _ schedule: @escaping Schedule) {
+        batch[key] = nil
         if let next = schedule(time) { entries[key] = Entry(schedule: schedule, next: next) } else { entries[key] = nil }
         arm()
     }
@@ -69,6 +72,7 @@ final class Ticker {
     func has(_ key: String) -> Bool { entries[key] != nil }
 
     func remove(_ key: String) {
+        batch[key] = nil  // a schedule that has ended has no entry, but its last change may still be waiting
         guard entries.removeValue(forKey: key) != nil else { return }
         arm()
     }
@@ -79,6 +83,7 @@ final class Ticker {
         cancelWait = nil
         generation += 1
         entries = [:]
+        batch = [:]
         origin = clock()
         lastApplied = nil
     }
@@ -113,19 +118,20 @@ final class Ticker {
         // A schedule that wants changes faster than the cap skips the ones the cap dropped, as Core Animation does at a
         // capped rate: only the latest due by now is applied (so a skipped blink still ends with the eyes open), and the
         // next one is the first after now, so the schedule stays on its own grid instead of falling behind.
-        var applies: [@MainActor () -> Void] = []
         for (key, entry) in due {
             var apply = entry.next.apply
             var next = entry.schedule(entry.next.due)
-            while let skipped = next, skipped.due <= now {
+            while let skipped = next, skipped.due <= now - 1e-9 {  // due right now is not passed: rounding alone mustn't drop it
                 apply = skipped.apply
                 next = entry.schedule(skipped.due)
             }
-            applies.append(apply)
+            batch[key] = apply
             entries[key] = next.map { Entry(schedule: entry.schedule, next: $0) }
         }
-        withoutAnimation { applies.forEach { $0() } }
-        lastApplied = now
+        lastApplied = now  // before the changes: one of them may stop the ticker, and its clock starts over
+        withoutAnimation {
+            while let key = batch.keys.first { batch.removeValue(forKey: key)?() }
+        }
         arm()
     }
 }
