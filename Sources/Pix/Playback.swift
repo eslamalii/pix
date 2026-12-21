@@ -21,6 +21,7 @@ final class Playback {
     private var completed = false
     private var delayed: [() -> Void] = []
     private let timing: PlaybackTiming
+    private let ticker: Ticker
     private let art: ArtFiles
     /// The body Pix walks in during this step: with the mug held out in front while it carries it.
     private var walkBody = "walk"
@@ -33,8 +34,10 @@ final class Playback {
     var showCaption: (Caption) -> Void = { _ in }
     private var frameRange: CAFrameRateRange { capped(fps) }
 
-    init(timing: PlaybackTiming = .live, art: ArtFiles = ArtFiles()) {
+    /// `ticker` runs the endless changes (breath, blink); without one, Playback makes its own from `timing`.
+    init(timing: PlaybackTiming = .live, ticker: Ticker? = nil, art: ArtFiles = ArtFiles()) {
         self.timing = timing
+        self.ticker = ticker ?? Ticker(timing: timing)
         self.art = art
     }
 
@@ -49,6 +52,7 @@ final class Playback {
         body.frame = pix.bounds
         let screen = Art.faceScreen
         face.frame = CGRect(x: px(screen.minX), y: px(CGFloat(Art.frame) - screen.maxY), width: px(screen.width), height: px(screen.height))
+        face.name = "face"
         face.contents = art.image("pix-face")
         faceHome = face.position
         faceGlow.frame = face.frame  // the monitors' light on the face-screen, at the desk
@@ -72,6 +76,8 @@ final class Playback {
         _ = takeOver()
         clearAmbient()
         for layer in [pix, body, face, faceGlow, emote, hatLayer] { layer.removeAllAnimations() }
+        ticker.remove("breath")
+        ticker.remove("blink")
         pix.removeFromSuperlayer()
         world = nil
         step = nil
@@ -393,15 +399,10 @@ final class Playback {
 
     /// A 1-point rise and fall every 3 seconds, so Pix is never perfectly still.
     private func breathe(_ on: Bool) {
-        guard on else { return body.removeAnimation(forKey: "breath") }
-        let breath = CAKeyframeAnimation(keyPath: "transform.translation.y")
-        breath.values = [0, 1]
-        breath.keyTimes = [0, 0.5, 1]
-        breath.calculationMode = .discrete
-        breath.duration = 3
-        breath.repeatCount = .infinity
-        breath.preferredFrameRateRange = frameRange
-        body.add(breath, forKey: "breath")
+        func rise(_ points: Double) -> @MainActor () -> Void { { [body] in body.setValue(points, forKeyPath: "transform.translation.y") } }
+        withoutAnimation { rise(0)() }
+        guard on else { return ticker.remove("breath") }
+        ticker.loop("breath", every: 3, [(0, rise(0)), (0.5, rise(1))])
     }
 
     /// Shows the Mood's face, closing the eyes for a moment at two irregular points every ~10 s.
@@ -409,14 +410,8 @@ final class Playback {
         let count = Art.faces.count
         let open = slot(Art.faces.firstIndex(of: mood.rawValue) ?? 0, of: count), shut = slot(count - 1, of: count)
         withoutAnimation { face.contentsRect = open }
-        let blink = CAKeyframeAnimation(keyPath: "contentsRect")
-        blink.values = [open, shut, open, shut, open].map { NSValue(rect: $0) }
-        blink.keyTimes = [0, 0.31, 0.326, 0.78, 0.795, 1]
-        blink.calculationMode = .discrete
-        blink.duration = 9.7
-        blink.repeatCount = .infinity
-        blink.preferredFrameRateRange = frameRange
-        face.add(blink, forKey: "blink")
+        func show(_ rect: CGRect) -> @MainActor () -> Void { { [face] in face.contentsRect = rect } }
+        ticker.loop("blink", every: 9.7, [(0.31, show(shut)), (0.326, show(open)), (0.78, show(shut)), (0.795, show(open))])
     }
 
     /// Each jump crouches, rises and lands in a squash, in time with the jump sheet's four frames. The crouch and

@@ -1,0 +1,116 @@
+import AppKit
+
+/// Pix's own clock for everything that moves forever (ADR 0002). Drawings register a schedule of changes; the Ticker
+/// waits for exactly the earliest one, applies it directly to the layers and waits again, so the bar is only redrawn
+/// when something changes. Its time is seconds on its clock since it started (or was last stopped).
+@MainActor
+final class Ticker {
+    /// A change to a layer and the time it is due.
+    struct Change {
+        var due: Double
+        var apply: @MainActor () -> Void
+    }
+
+    /// Given the due time of the last change applied, the next one; nil when there are no more.
+    typealias Schedule = @MainActor (_ after: Double) -> Change?
+
+    private struct Entry {
+        var schedule: Schedule
+        var next: Change
+    }
+
+    private let wait: @MainActor (Double, @escaping @MainActor () -> Void) -> (() -> Void)
+    private var entries: [String: Entry] = [:]
+    private let clock: @MainActor () -> Double
+    private var origin: Double
+    private var lastApplied: Double?
+    private var cancelWait: (() -> Void)?
+    private var waitingFor = 0.0
+    /// Bumped with each wait asked for, so a superseded one that fires anyway can't apply anything.
+    private var generation = 0
+
+    /// The cap: no two applications come closer than 1/fps. A new value counts from the next wait.
+    var fps = 12 { didSet { arm() } }
+
+    /// Seconds since it started.
+    private var time: Double { clock() - origin }
+
+    init(after: @escaping @MainActor (Double, @escaping @MainActor () -> Void) -> (() -> Void),
+         now: @escaping @MainActor () -> Double = { CACurrentMediaTime() }) {
+        wait = after
+        clock = now
+        origin = now()
+    }
+
+    convenience init(timing: PlaybackTiming) { self.init(after: timing.after) }
+
+    /// Runs `schedule` under `key`, in place of any earlier one. It is asked from now on.
+    func register(_ key: String, _ schedule: @escaping Schedule) {
+        if let next = schedule(time) { entries[key] = Entry(schedule: schedule, next: next) } else { entries[key] = nil }
+        arm()
+    }
+
+    /// A loop of discrete changes: `keys` are fractions of `period` (like keyTimes), each applied when the loop reaches
+    /// it, starting from now. What shows before the first key is the caller's to set.
+    func loop(_ key: String, every period: Double, _ keys: [(at: Double, apply: @MainActor () -> Void)]) {
+        let start = time
+        register(key) { after in
+            var lap = max(0, Int(((after - start) / period).rounded(.down)))
+            while true {
+                for key in keys {
+                    let due = start + (Double(lap) + key.at) * period
+                    if due > after { return Change(due: due, apply: key.apply) }
+                }
+                lap += 1
+            }
+        }
+    }
+
+    func remove(_ key: String) {
+        guard entries.removeValue(forKey: key) != nil else { return }
+        arm()
+    }
+
+    /// Cancels the wait and drops every schedule; the next registration starts from time 0.
+    func stop() {
+        cancelWait?()
+        cancelWait = nil
+        generation += 1
+        entries = [:]
+        origin = clock()
+        lastApplied = nil
+    }
+
+    private var frame: Double { 1 / Double(max(1, fps)) }
+
+    /// Waits for the earliest change, or as long as the cap needs; an unchanged wait is kept as it is.
+    private func arm() {
+        guard let earliest = entries.values.map(\.next.due).min() else {
+            cancelWait?()
+            cancelWait = nil
+            return
+        }
+        let target = max(earliest, (lastApplied ?? -.infinity) + frame)
+        if cancelWait != nil, target == waitingFor { return }
+        cancelWait?()
+        generation += 1
+        let mine = generation
+        waitingFor = target
+        cancelWait = wait(max(0, target - time)) { [weak self] in
+            guard let self, generation == mine else { return }
+            fire(at: target)
+        }
+    }
+
+    /// Applies each schedule's next change if it is due within a frame of the earliest, in one transaction.
+    private func fire(at target: Double) {
+        cancelWait = nil
+        let now = max(target, time)
+        let limit = max(now, (entries.values.map(\.next.due).min() ?? now) + frame)
+        let due = entries.filter { $0.value.next.due <= limit }
+        for (key, entry) in due { entries[key] = entry.schedule(entry.next.due).map { Entry(schedule: entry.schedule, next: $0) } }
+        withoutAnimation { due.values.forEach { $0.next.apply() } }
+        lastApplied = now
+        arm()
+    }
+}

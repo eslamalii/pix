@@ -27,7 +27,8 @@ private final class PlaybackWaits {
 
 @MainActor
 private func playing(_ waits: PlaybackWaits, at spot: Spot = .window) -> (Playback, CALayer) {
-    let playback = Playback(timing: waits.timing)
+    // The ticker waits on its own, so `waits` keeps counting only the steps' own beats and cancellations.
+    let playback = Playback(timing: waits.timing, ticker: Ticker(after: { _, _ in {} }, now: { 0 }))
     let world = CALayer(), geometry = RoomGeometry(barWidth: CGFloat(Art.stripWidth))
     world.position.x = geometry.scroll(for: spot)  // as the Room composition starts it: showing the start Spot's strip
     playback.build(in: world, geometry: geometry, at: spot, mood: .content)

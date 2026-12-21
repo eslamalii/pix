@@ -102,7 +102,7 @@ private final class RoomExecution {
             }, after: { _, work in
                 self.beats.append(work)
                 return {}
-            }), timeZone: zone)
+            }), ticker: Ticker(after: { _, _ in {} }, now: { 0 }), timeZone: zone)  // the ticker's waits stay out of `beats`
         composition.onCaption = { self.captions.append($0) }
         composition.onTime = { self.observations.append(($0, $1)) }
         return composition

@@ -6,6 +6,7 @@ import AmbientCore
 @MainActor
 final class RoomComposition {
     private let playback: Playback
+    private let ticker: Ticker
     private let propDrawing: RoomProps
     private let art: ArtFiles
     private var routine: Routine
@@ -34,13 +35,15 @@ final class RoomComposition {
     }
 
     init(routine: Routine = Routine(timeZone: .current), effects: RoutineEffects = RoutineEffects(),
-         timing: PlaybackTiming = .live, timeZone: TimeZone = .current, art: ArtFiles = ArtFiles()) {
+         timing: PlaybackTiming = .live, ticker: Ticker? = nil, timeZone: TimeZone = .current, art: ArtFiles = ArtFiles()) {
         self.routine = routine
         self.effects = effects
         self.art = art
         lastSaved = routine.saved
         props = routine.props(at: effects.now())
-        playback = Playback(timing: timing, art: art)
+        let ticker = ticker ?? Ticker(timing: timing)
+        self.ticker = ticker
+        playback = Playback(timing: timing, ticker: ticker, art: art)
         propDrawing = RoomProps(art: art)
         calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
@@ -74,6 +77,7 @@ final class RoomComposition {
         monitors.forEach(world.addSublayer)
         occasions.build(in: world, geometry: geometry, frameRange: capped(room.fps))
         playback.fps = room.fps
+        ticker.fps = room.fps
         playback.build(in: world, geometry: geometry, at: start, mood: room.mood)
         propDrawing.build(in: world, geometry: geometry)
         if let lastStrip { world.insertSublayer(propDrawing.patches, above: lastStrip) }
@@ -137,6 +141,7 @@ final class RoomComposition {
 
     private func setFrameRate(_ fps: Int) {
         playback.fps = fps
+        ticker.fps = fps
         if let world { recap(world, fps: fps) }
     }
 
@@ -144,6 +149,7 @@ final class RoomComposition {
         send(.sceneStopped)
         guard let world else { return }
         playback.stop()
+        ticker.stop()
         sky.stop()
         propDrawing.stop()
         world.removeFromSuperlayer()
