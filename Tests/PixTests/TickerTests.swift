@@ -182,7 +182,7 @@ final class TickerWaits {
 @MainActor
 @Test func theRoomsFrameRateReachesTheTickerWithoutARebuildAndStoppingSilencesIt() {
     let waits = TickerWaits()
-    let composition = RoomComposition(effects: RoutineEffects(wake: { _, _ in {} }),
+    let composition = RoomComposition(effects: RoutineEffects(now: { Date(timeIntervalSince1970: 86400 + 12 * 3600) }, wake: { _, _ in {} }),
                                       timing: PlaybackTiming(transaction: { animations, _ in animations() }, after: { _, _ in {} }),
                                       ticker: waits.ticker)
     composition.build(in: CALayer(), geometry: RoomGeometry(barWidth: CGFloat(Art.stripWidth)),

@@ -5,7 +5,7 @@ import AmbientCore
 
 @MainActor
 @Test func composedRoomPreservesDrawingOrderHostPolicyAndRebuildCleanup() throws {
-    let composition = RoomComposition(effects: RoutineEffects())
+    let composition = RoomComposition(effects: RoutineEffects(now: { Date(timeIntervalSince1970: 86400 + 12 * 3600) }))  // an ordinary day: an Occasion would start its tour
     let host = CALayer()
     let geometry = RoomGeometry(barWidth: CGFloat(Art.stripWidth))
     let room = Room(spot: .window, activity: .other, mood: .content, fps: 12)
