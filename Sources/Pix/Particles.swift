@@ -57,7 +57,12 @@ enum Particles {
     /// The ticker's key for a particle `draw` gave it; removing the particle's layer means removing this too.
     static func key(_ particle: CALayer) -> String { Ticker.key("particle", for: particle) }
 
-    static func stop(_ particles: [CALayer], on ticker: Ticker) { particles.forEach { ticker.remove(key($0)) } }
+    static func remove(_ particles: [CALayer], on ticker: Ticker) {
+        for particle in particles {
+            particle.removeFromSuperlayer()
+            ticker.remove(key(particle))
+        }
+    }
 
     /// One flight per `lap`, the first `start` seconds from now. Position is the straight line from the origin up `rise`
     /// points and `sway` across, rounded to a whole point (one step up each time the rise passes a half point; the sway
@@ -79,18 +84,11 @@ enum Particles {
             defer { shown = next }
             return next == shown ? nil : (f * life, next.step, next.opacity)
         }
-        let begin = ticker.time + start
-        ticker.register(key(particle)) { [weak particle] after in
-            var n = max(0, Int(((after - begin) / lap).rounded(.down)))
-            while true {
-                for change in changes where begin + Double(n) * lap + change.at > after {
-                    return Ticker.Change(due: begin + Double(n) * lap + change.at) {
-                        particle?.position = CGPoint(x: origin.x + (sway * Double(change.step) / Double(steps)).rounded(), y: origin.y + CGFloat(change.step))
-                        particle?.opacity = change.opacity
-                    }
-                }
-                n += 1
-            }
-        }
+        ticker.loop(key(particle), every: lap, from: ticker.time + start, changes.map { change in
+            (change.at / lap, { @MainActor [weak particle] in
+                particle?.position = CGPoint(x: origin.x + (sway * Double(change.step) / Double(steps)).rounded(), y: origin.y + CGFloat(change.step))
+                particle?.opacity = change.opacity
+            })
+        })
     }
 }

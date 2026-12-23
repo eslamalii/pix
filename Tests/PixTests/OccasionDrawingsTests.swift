@@ -5,27 +5,32 @@ import AmbientCore
 
 private func date(_ text: String) -> Date { ISO8601DateFormatter().date(from: text)! }
 
-/// A Room at the window on a day, with that day's Occasion Props already placed (no tour), and the clock to move.
+/// A Room at a Spot on a day, with that day's Occasion Props already placed (no tour), and the clock to move.
 @MainActor
 private final class OccasionDay {
     let composition: RoomComposition
     let host = CALayer()
 
     let waits = TickerWaits()
+    /// The finite transactions' completions, for a test to finish a walk.
+    var completions: [@MainActor () -> Void] { done.all }
+    private let done: Completions
+    private final class Completions { var all: [@MainActor () -> Void] = [] }
 
-    init(_ start: String, placedOn: String? = nil, art: ArtFiles = ArtFiles(), fps: Int = 12) {
+    init(_ start: String, spot: Spot = .window, placedOn: String? = nil, art: ArtFiles = ArtFiles(), fps: Int = 12) {
         let zone = TimeZone(secondsFromGMT: 0)!
         let saved = Routine.Saved(occasionPropsPlacedOn: placedOn ?? String(start.prefix(10)))
         let holder = TimeHolder()
+        let done = Completions()
         composition = RoomComposition(
             routine: Routine(timeZone: zone, random: { 0 }, saved: saved),
             effects: RoutineEffects(now: { holder.time }, wake: { _, _ in {} }),
-            timing: PlaybackTiming(transaction: { animations, _ in animations() }, after: { _, _ in {} }),
+            timing: PlaybackTiming(transaction: { animations, completion in animations(); done.all.append(completion) }, after: { _, _ in {} }),
             ticker: waits.ticker, timeZone: zone, art: art)
-        self.holder = holder
+        (self.holder, self.done) = (holder, done)
         holder.time = date(start)
         composition.build(in: host, geometry: RoomGeometry(barWidth: CGFloat(Art.stripWidth)),
-                          room: Room(spot: .window, activity: .other, mood: .content, fps: fps))
+                          room: Room(spot: spot, activity: .other, mood: .content, fps: fps))
     }
     private let holder: TimeHolder
     private final class TimeHolder { var time = Date() }
@@ -48,6 +53,14 @@ private let perchGlowLooks: [(day: String, levels: [Float], lap: ClosedRange<Dou
     ("2026-10-31", [1, 0.5, 0.9, 0.6], 1.2...2), ("2026-12-25", [1, 0.3, 0.8, 0.3], 1.5...2.5), ("2027-01-01", [0.4, 1, 0.5, 1], 0.6...1)]
 
 private func glowKey(_ layer: CALayer) -> String { "glow\(ObjectIdentifier(layer).hashValue)" }
+
+/// A Spot on each strip: at rest only the glows on the strip in view shine, so each set is checked from its own.
+private let spotOnEachStrip = Art.strips.compactMap { strip in Spot.allCases.first { Art.spot($0).strip == strip } }
+
+/// The layers, listed in the order of `strips`, that are on `spot`'s strip.
+private func inView(_ layers: [CALayer], _ strips: [String], at spot: Spot) -> [CALayer] {
+    zip(layers, strips).filter { $0.1 == Art.spot(spot).strip }.map(\.0)
+}
 
 /// Fires the ticker up to `seconds`, recording each layer's opacity every time it changes, with the time.
 @MainActor
@@ -76,47 +89,83 @@ private func expectStepping(_ changes: [(time: Double, opacity: Float)], levels:
 @MainActor
 @Test(arguments: perchGlowLooks)
 func eachOccasionsPlacedPropsGlowAtNightInStepsAndNotByDay(look: (day: String, levels: [Float], lap: ClosedRange<Double>)) {
-    let night = OccasionDay(look.day + "T22:00:00Z", fps: 1000)
-    defer { night.composition.stop() }
-    #expect(night.glows.count == 4)
-    #expect(night.glows.allSatisfy { !$0.isHidden && night.waits.ticker.has(glowKey($0)) && $0.animationKeys() == nil })
-    for changes in opacities(night.glows, on: night.waits, for: 30) { expectStepping(changes, levels: look.levels, lap: look.lap) }
-    let glows = night.glows
-    night.move(to: look.day + "T12:00:00Z")
-    #expect(glows.count == 4 && glows.allSatisfy { $0.isHidden && !night.waits.ticker.has(glowKey($0)) }, "nothing is scheduled by day")
-    night.move(to: look.day + "T18:00:00Z")  // dusk
-    #expect(glows.allSatisfy { !$0.isHidden && night.waits.ticker.has(glowKey($0)) })
+    var checked = 0
+    for spot in spotOnEachStrip {
+        let night = OccasionDay(look.day + "T22:00:00Z", spot: spot, fps: 1000)
+        defer { night.composition.stop() }
+        #expect(night.glows.count == 4)
+        let glows = inView(night.glows, Art.perches.map(\.strip), at: spot)
+        checked += glows.count
+        #expect(glows.allSatisfy { !$0.isHidden && night.waits.ticker.has(glowKey($0)) && $0.animationKeys() == nil })
+        for changes in opacities(glows, on: night.waits, for: 30) { expectStepping(changes, levels: look.levels, lap: look.lap) }
+        night.move(to: look.day + "T12:00:00Z")
+        #expect(night.glows.allSatisfy { $0.isHidden && !night.waits.ticker.has(glowKey($0)) }, "nothing is scheduled by day")
+        night.move(to: look.day + "T18:00:00Z")  // dusk
+        #expect(glows.allSatisfy { !$0.isHidden && night.waits.ticker.has(glowKey($0)) })
+    }
+    #expect(checked == 4)
 }
 
 @MainActor
 @Test func theSeasonsFacesAndFlamesFlickerInStepsFromDuskAndAreOffTheTickerByDay() {
-    let day = OccasionDay("2026-10-30T22:00:00Z", fps: 1000)
+    var checked = 0
+    for spot in spotOnEachStrip {
+        let day = OccasionDay("2026-10-30T22:00:00Z", spot: spot, fps: 1000)
+        defer { day.composition.stop() }
+        #expect(day.faces.count == Halloween.glows.count)
+        let faces = inView(day.faces, Halloween.glows.map(\.strip), at: spot)
+        checked += faces.count
+        #expect(faces.allSatisfy { !$0.isHidden && day.waits.ticker.has(glowKey($0)) })
+        for changes in opacities(faces, on: day.waits, for: 30) { expectStepping(changes, levels: [1, 0.5, 0.9, 0.6], lap: 1.2...2) }
+        day.move(to: "2026-10-30T12:00:00Z")
+        #expect(day.faces.allSatisfy { $0.isHidden && !day.waits.ticker.has(glowKey($0)) })
+    }
+    #expect(checked == Halloween.glows.count)
+}
+
+/// At rest only the strip in view costs the ticker anything; a scroll passes over the others.
+@MainActor
+@Test func glowsOffTheBarStayOffTheTickerUntilTheRoomScrolls() throws {
+    let day = OccasionDay("2026-10-31T22:00:00Z")  // at the window
     defer { day.composition.stop() }
-    let faces = day.faces
-    #expect(faces.count == Halloween.glows.count && faces.allSatisfy { !$0.isHidden && day.waits.ticker.has(glowKey($0)) })
-    for changes in opacities(faces, on: day.waits, for: 30) { expectStepping(changes, levels: [1, 0.5, 0.9, 0.6], lap: 1.2...2) }
-    day.move(to: "2026-10-30T12:00:00Z")
-    #expect(faces.allSatisfy { $0.isHidden && !day.waits.ticker.has(glowKey($0)) })
+    func expectShining(on strips: [String]) {
+        let glows = Array(zip(day.faces, Halloween.glows.map(\.strip))) + Array(zip(day.glows, Art.perches.map(\.strip)))
+        for (layer, strip) in glows {
+            let shines = strips.contains(strip)
+            #expect(layer.isHidden != shines && day.waits.ticker.has(glowKey(layer)) == shines, "\(strip), in view: \(strips)")
+        }
+    }
+    expectShining(on: [Art.spot(.window).strip])
+    day.composition.update(to: Room(spot: .desk, activity: .other, mood: .content, fps: 12))
+    expectShining(on: Art.strips)
+    let walkDone = try #require(day.completions.last)
+    walkDone()
+    expectShining(on: [Art.spot(.desk).strip])
 }
 
 @MainActor
 @Test func leavingTheSeasonOrTheDayTakesTheGlowsOffTheTickerForGood() {
-    let season = OccasionDay("2026-11-01T22:00:00Z")  // the season's last night, and no Occasion
-    defer { season.composition.stop() }
-    let faces = season.faces
-    #expect(!faces.isEmpty && faces.allSatisfy { season.waits.ticker.has(glowKey($0)) })
-    let occasion = OccasionDay("2026-12-25T22:00:00Z")
-    defer { occasion.composition.stop() }
-    let glows = occasion.glows
-    #expect(glows.count == 4 && glows.allSatisfy { occasion.waits.ticker.has(glowKey($0)) })
-    for (day, layers, then) in [(season, faces, "2026-11-02T22:00:00Z"), (occasion, glows, "2026-12-28T22:00:00Z")] {
-        let before = layers.map(\.opacity)
-        day.move(to: then)
-        #expect(layers.allSatisfy { $0.superlayer == nil && !day.waits.ticker.has(glowKey($0)) })
-        day.waits.clock += 60
-        day.waits.works.forEach { $0() }  // whatever was waited for fires late
-        #expect(layers.map(\.opacity) == before)
+    var checked = (faces: 0, glows: 0)
+    for spot in spotOnEachStrip {
+        let season = OccasionDay("2026-11-01T22:00:00Z", spot: spot)  // the season's last night, and no Occasion
+        defer { season.composition.stop() }
+        let faces = season.faces, shownFaces = inView(faces, Halloween.glows.map(\.strip), at: spot)
+        #expect(!faces.isEmpty && shownFaces.allSatisfy { season.waits.ticker.has(glowKey($0)) })
+        let occasion = OccasionDay("2026-12-25T22:00:00Z", spot: spot)
+        defer { occasion.composition.stop() }
+        let glows = occasion.glows, shownGlows = inView(glows, Art.perches.map(\.strip), at: spot)
+        #expect(glows.count == 4 && shownGlows.allSatisfy { occasion.waits.ticker.has(glowKey($0)) })
+        checked = (checked.faces + shownFaces.count, checked.glows + shownGlows.count)
+        for (day, layers, then) in [(season, faces, "2026-11-02T22:00:00Z"), (occasion, glows, "2026-12-28T22:00:00Z")] {
+            let before = layers.map(\.opacity)
+            day.move(to: then)
+            #expect(layers.allSatisfy { $0.superlayer == nil && !day.waits.ticker.has(glowKey($0)) })
+            day.waits.clock += 60
+            day.waits.works.forEach { $0() }  // whatever was waited for fires late
+            #expect(layers.map(\.opacity) == before)
+        }
     }
+    #expect(checked == (Halloween.glows.count, 4))
 }
 
 @MainActor

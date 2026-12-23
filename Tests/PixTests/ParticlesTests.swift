@@ -84,10 +84,10 @@ import AmbientCore
 }
 
 @MainActor
-@Test func removingAParticleStopsTheTickerMovingIt() {
+@Test func removingAParticleTakesItOffItsLayerAndTheTicker() {
     let waits = TickerWaits()
     let host = CALayer()
     let zs = Particles.draw("zzz", count: 2, every: 3.5, from: .zero, in: host, ticker: waits.ticker)
-    Particles.stop(zs, on: waits.ticker)
-    #expect(zs.allSatisfy { !waits.ticker.has(Particles.key($0)) })
+    Particles.remove(zs, on: waits.ticker)
+    #expect(zs.allSatisfy { $0.superlayer == nil && !waits.ticker.has(Particles.key($0)) })
 }

@@ -24,24 +24,31 @@ final class Playback {
     private let ticker: Ticker
     private let art: ArtFiles
     private let rhythm: TypingRhythm
-    /// The resting body the ticker is stepping now (its sheet and speed); nil when none is.
-    private var resting: String?
+    private struct Resting: Equatable {
+        var sheet: String
+        var speedUp: Double
+    }
+    /// The resting body the ticker is stepping now; nil when none is.
+    private var resting: Resting?
     /// The body Pix walks in during this step: with the mug held out in front while it carries it.
     private var walkBody = "walk"
     private(set) var step: Routine.Step?
     /// Where the Stroll's walk is headed, while "strollSteps" is on the ticker.
     private var strollEnd: CGFloat = 0
     /// The cap for animations started from now on (nothing loops on Core Animation). A new one also re-paces a Stroll
-    /// that is walking.
+    /// that is walking, legs and all.
     var fps = 12 {
         didSet {
             guard ticker.has("strollSteps"), RoomGeometry.strollPace(fps: fps) != RoomGeometry.strollPace(fps: oldValue) else { return }
-            stepStroll(to: strollEnd, token: token)
+            withoutAnimation { pix.position.y = px(Art.floor) }  // a new bounce moves Pix only at its first change
+            stroll(to: strollEnd, token: token)
         }
     }
     var hat: Hat? { didSet { showHat() } }
     var onFinished: () -> Void = {}
     var showSkyLife: (Bool) -> Void = { _ in }
+    /// Where the Room rests scrolled to (its world's x); nil while it scrolls.
+    var onScroll: (CGFloat?) -> Void = { _ in }
     var showCaption: (Caption) -> Void = { _ in }
     /// Called, from a ticker change, with how many lines the monitors' code has moved up in all: one more at the start
     /// of each typing burst.
@@ -49,7 +56,7 @@ final class Playback {
     private var codeLine = 0
     private var frameRange: CAFrameRateRange { capped(fps) }
 
-    /// `ticker` runs the endless changes (breath, blink, typing); without one, Playback makes its own from `timing`.
+    /// `ticker` runs every endless change; without one, Playback makes its own from `timing`.
     init(timing: PlaybackTiming = .live, ticker: Ticker? = nil, art: ArtFiles = ArtFiles(), rhythm: TypingRhythm = TypingRhythm()) {
         self.rhythm = rhythm
         self.timing = timing
@@ -220,6 +227,7 @@ final class Playback {
         guard let world else { return }
         let mine = takeOver()
         withoutAnimation { world.position.x = geometry.scroll(for: pastime.spot) }
+        onScroll(world.position.x)
         place(at: geometry.place(of: pastime), facing: CATransform3DIdentity)
         if pastime == .doze {
             apply(RestLook(spot: .couch, mood: .sleepy), at: .couch)  // the TV's glow and the 💤
@@ -240,6 +248,7 @@ final class Playback {
         withoutAnimation { faceGlow.isHidden = !look.faceGlows }
         if spot == .couch { tvLight() } else { stopTVLight() }
         showSkyLife(spot == .window)
+        if let world { onScroll(world.position.x) }
         for particle in look.particles {
             ambient += particle == "zzz" ? Particles.draw(particle, count: 2, every: 3.5, from: besideHead, in: pix, rise: 10, life: 2.5, ticker: ticker, art: art)
                                          : Particles.draw(particle, count: 2, every: 2.5, from: besideHead, in: pix, rise: 8, ticker: ticker, art: art)
@@ -369,6 +378,7 @@ final class Playback {
         // The Room scrolls to the end's strip unless it already shows (or is headed to) it, even if a cut-short walk left it elsewhere.
         let strip = geometry.scroll(toStripAt: toX)
         let scrollTarget = abs(world.position.x - strip) >= 0.5 ? strip : nil
+        if scrollTarget != nil { onScroll(nil) }
 
         withoutAnimation {
             pix.transform = toX < fromX ? facingLeft : CATransform3DIdentity
@@ -401,10 +411,9 @@ final class Playback {
         look(1)
         let frames = showSheet(walkBody)
         body.removeAnimation(forKey: "frames")
-        let cycle = Double(frames) / Art.fps(of: walkBody)
-        ticker.loop("strollBody", every: cycle, (0..<frames).map { frame in
-            (at: Double(frame) / Double(frames), apply: { @MainActor [body] in body.contentsRect = slot(frame, of: frames) })
-        })
+        // A slower pace takes slower strides, or the feet slide.
+        let cycle = Double(frames) / Art.fps(of: walkBody) * RoomGeometry.strollFullPace / RoomGeometry.strollPace(fps: fps)
+        loopBody("strollBody", every: cycle, frames: frames)
         let pix = pix
         let bob: (CGFloat) -> @MainActor () -> Void = { rise in { pix.position.y = px(Art.floor) + rise } }
         ticker.loop("strollBounce", every: cycle / 2, [(0, bob(0)), (2.0 / 3, bob(1))])  // as `bounce(stepEvery:)`: a step is half the cycle, up for its last third
@@ -495,27 +504,31 @@ final class Playback {
     /// A resting body (couch, call, music corner) loops its whole sheet on the ticker at the contract's speed. Already
     /// resting in it at this speed, it carries on (a new Mood is no restart).
     private func rest(_ sheet: String, speedUp: Double) {
-        let key = "\(sheet)@\(speedUp)"
-        guard resting != key else { return }
+        let next = Resting(sheet: sheet, speedUp: speedUp)
+        guard resting != next else { return }
         stopResting()
         let frames = showSheet(sheet)
         body.removeAnimation(forKey: "frames")
-        resting = key
-        ticker.loop("restingBody", every: Double(frames) / (Art.fps(of: sheet) * speedUp),
-                    (0..<frames).map { frame in
-                        (at: Double(frame) / Double(frames), apply: { @MainActor [body] in body.contentsRect = slot(frame, of: frames) })
-                    })
+        resting = next
+        loopBody("restingBody", every: Double(frames) / (Art.fps(of: sheet) * speedUp), frames: frames)
+    }
+
+    /// Steps the body through its sheet's `frames` on the ticker, once per `period`.
+    private func loopBody(_ key: String, every period: Double, frames: Int) {
+        ticker.loop(key, every: period, (0..<frames).map { frame in
+            (at: Double(frame) / Double(frames), apply: { @MainActor [body] in body.contentsRect = slot(frame, of: frames) })
+        })
     }
 
     /// Pix types at the desk the way people do (`TypingRhythm`): in bursts the ticker steps the typing sheet at the
     /// contract's speed (doubled, and nonstop, while an Agent works), in pauses the hands hold the first frame. Each
     /// burst's start moves the monitors' code a line. Already typing at this speed, it carries on (a new Mood is no restart).
     private func type(speedUp: Double, agentWorking: Bool) {
-        guard resting != "type@\(speedUp)" else { return }
+        guard resting != Resting(sheet: "type", speedUp: speedUp) else { return }
         stopResting()
         let frames = showSheet("type")
         body.removeAnimation(forKey: "frames")
-        resting = "type@\(speedUp)"
+        resting = Resting(sheet: "type", speedUp: speedUp)
         let rate = Art.fps(of: "type") * speedUp
         var rhythm = rhythm
         var queue: [Ticker.Change] = []
@@ -695,8 +708,7 @@ final class Playback {
     private func clearAmbient() {
         ticker.remove("glint0")
         ticker.remove("glint1")
-        Particles.stop(ambient, on: ticker)
-        ambient.forEach { $0.removeFromSuperlayer() }
+        Particles.remove(ambient, on: ticker)  // the record and its glints too: off their layer is all they need
         ambient = []
     }
 

@@ -85,8 +85,7 @@ final class RoomProps {
 
     private func removeSteam() {
         guard let steam else { return }
-        Particles.stop([steam], on: ticker)
-        steam.removeFromSuperlayer()
+        Particles.remove([steam], on: ticker)
         self.steam = nil
     }
 }

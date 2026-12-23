@@ -141,7 +141,7 @@ final class RoomSky {
                 // 0.3 up to 1 and back over a random 2-5 s, in four steps of opacity.
                 let levels: [Float] = [0.3, 0.55, 0.8, 1, 0.8, 0.55]
                 cycle(star, every: .random(in: 2...5), offset: .random(in: 0...5), samples: 6) {
-                    Appearance(position: star.position, opacity: levels[Int($0 * 6 + 1e-9) % 6])
+                    Appearance(position: star.position, opacity: Ticker.step($0, of: levels))
                 }
                 skyLife.addSublayer(star)
             }

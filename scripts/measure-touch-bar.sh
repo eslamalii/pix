@@ -24,6 +24,7 @@ while (( $# )); do
         --build) BUILD=$2 ;; --seconds) SECONDS_PER=$2 ;; --scenes) SCENES=$2 ;; --out) OUT=$2 ;;
         *) echo "unknown option $1" >&2; exit 1 ;;
     esac
+    (( $# > 1 )) || { echo "$1 needs a value" >&2; exit 1; }
     shift 2
 done
 for scene in ${=SCENES}; do [[ $scene == (desk|agent|window) ]] || { echo "unknown scene $scene" >&2; exit 1; }; done

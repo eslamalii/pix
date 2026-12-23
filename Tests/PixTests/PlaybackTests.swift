@@ -26,9 +26,9 @@ private final class PlaybackWaits {
 }
 
 @MainActor
-private func playing(_ waits: PlaybackWaits, at spot: Spot = .window, ticks: TickerWaits? = nil) -> (Playback, CALayer) {
+private func playing(_ waits: PlaybackWaits, at spot: Spot = .window, ticks: TickerWaits? = nil, art: ArtFiles = ArtFiles()) -> (Playback, CALayer) {
     // The ticker waits on its own, so `waits` keeps counting only the steps' own beats and cancellations.
-    let playback = Playback(timing: waits.timing, ticker: ticks?.ticker ?? Ticker(after: { _, _ in {} }, now: { 0 }))
+    let playback = Playback(timing: waits.timing, ticker: ticks?.ticker ?? Ticker(after: { _, _ in {} }, now: { 0 }), art: art)
     let world = CALayer(), geometry = RoomGeometry(barWidth: CGFloat(Art.stripWidth))
     world.position.x = geometry.scroll(for: spot)  // as the Room composition starts it: showing the start Spot's strip
     playback.build(in: world, geometry: geometry, at: spot, mood: .content)
@@ -288,7 +288,27 @@ private func isGlint(_ layer: CALayer) -> Bool { layer.bounds.size == CGSize(wid
     withExtendedLifetime(world) {}
 }
 
+/// What lets OccasionDrawings shine only the glows in view.
+@MainActor
+@Test func playbackSaysWhereTheRoomRestsScrolledToAndNilWhileItScrolls() {
+    let waits = PlaybackWaits()
+    let (playback, world) = playing(waits, at: .desk)
+    let geometry = RoomGeometry(barWidth: CGFloat(Art.stripWidth))
+    var scrolls: [CGFloat?] = []
+    playback.onScroll = { scrolls.append($0) }
+    playback.run(.pastime(.gaze))  // found at the window: no walk there
+    #expect(scrolls == [geometry.scroll(for: .window)])
+    playback.run(.walk(to: .desk))
+    #expect(scrolls == [geometry.scroll(for: .window), nil])
+    playback.run(.idle(.desk, .content))
+    #expect(scrolls.last == geometry.scroll(for: .desk))
+    withExtendedLifetime(world) {}
+}
+
 // MARK: - The Stroll on the ticker
+
+/// Pix's own art, from the repository: the tests' bundle has none, and a walk of one frame has no legs to time.
+private let repoArt = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Art")
 
 /// A Stroll's walk from the window, on a ticker whose clock the test controls.
 @MainActor
@@ -302,7 +322,7 @@ private final class StrollScene {
 
     init(fps: Int) {
         ticks.ticker.fps = fps
-        (playback, world) = playing(waits, ticks: ticks)
+        (playback, world) = playing(waits, ticks: ticks, art: ArtFiles(classicFolder: repoArt))
         playback.fps = fps
         from = playback.pix.position.x
         to = RoomGeometry(barWidth: CGFloat(Art.stripWidth)).strollEnd(.left)
@@ -344,6 +364,21 @@ func theStrollMovesOnePointAStepAtThePaceTheFpsAllows(fps: Int) {
     #expect(scene.finished == 1)
 }
 
+/// Real timers fire a few ms late; at 10 and 6 fps a step is due once per cap, so lateness must not pile up.
+@MainActor
+@Test(arguments: [30, 10, 6])
+func aStrollOnLateTimersNeverSkipsAPoint(fps: Int) {
+    let scene = StrollScene(fps: fps)
+    var last = scene.x, longest: CGFloat = 0
+    while scene.walking {
+        scene.ticks.fire(late: 0.004)
+        longest = max(longest, abs(scene.x - last))
+        last = scene.x
+    }
+    #expect(longest <= 1 + 1e-6)
+    #expect(scene.x == scene.to && scene.finished == 1)
+}
+
 @MainActor
 @Test func theStrollsWalkBodyAndFootstepBounceStepWithItOnTheTicker() {
     let scene = StrollScene(fps: 12)
@@ -375,6 +410,44 @@ func theStrollMovesOnePointAStepAtThePaceTheFpsAllows(fps: Int) {
     // A footstep is half the walk cycle, and Pix is up for the last third of it, as `bounce(stepEvery:)` has it.
     let step = Double(frames) / 2
     #expect(ups.count >= 3 && ups.allSatisfy { abs(($0 * rate).truncatingRemainder(dividingBy: step) - step * 2 / 3) < 1e-6 })
+}
+
+/// The walk body's lap on the ticker, averaged over several so the cap's one-frame grouping evens out.
+@MainActor
+private func walkLap(_ scene: StrollScene, laps: Int = 5) throws -> Double {
+    var starts: [Double] = [], last = scene.frame
+    while starts.count <= laps && scene.walking {
+        scene.ticks.fire()
+        if scene.frame < last { starts.append(scene.ticks.clock) }
+        last = scene.frame
+    }
+    try #require(starts.count == laps + 1)
+    return (starts[laps] - starts[0]) / Double(laps)
+}
+
+/// The walk's lap at the art speed.
+@MainActor
+private func artLap(_ scene: StrollScene) -> Double { Double(Int((1 / scene.body.contentsRect.width).rounded())) / Art.fps(of: "walk") }
+
+@MainActor
+@Test(arguments: [10, 6])
+func aSlowerStrollSlowsItsLegsWithIt(fps: Int) throws {
+    let scene = StrollScene(fps: fps)
+    let expected = artLap(scene) * 12 / Double(fps)
+    let lap = try walkLap(scene)
+    #expect(abs(lap - expected) < 1 / Double(fps) / 5 + 1e-6, "\(lap) for \(expected)")
+}
+
+@MainActor
+@Test func aStrollThatLosesTheChargerMidWaySlowsItsLegsFromTheFloor() throws {
+    let scene = StrollScene(fps: 30)
+    for _ in 0..<20 { scene.nextStep() }
+    while scene.playback.pix.position.y == px(Art.floor) { scene.ticks.fire() }  // mid-bounce, Pix up
+    scene.playback.fps = 6
+    scene.ticks.ticker.fps = 6
+    #expect(scene.playback.pix.position.y == px(Art.floor))
+    let lap = try walkLap(scene)
+    #expect(abs(lap - artLap(scene) * 2) < 1.0 / 30 + 1e-6, "\(lap) for \(artLap(scene) * 2)")
 }
 
 @MainActor

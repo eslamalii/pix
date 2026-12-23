@@ -140,6 +140,20 @@ func changesNeverComeCloserThanTheFrameCap(spot: Spot, sheet: String) {
     scene.playback.stop()
 }
 
+@MainActor
+@Test func aNewSpeedRestartsTheRestingSheet() {
+    let scene = RestScene(.couch)
+    scene.run(until: 1 / Art.fps(of: "couch"))
+    #expect(scene.frame == 1)
+    var look = RestLook(spot: .couch, mood: .content)
+    look.speedUp = 2
+    scene.playback.run(.relook(.couch, look))
+    #expect(scene.frame == 0, "from the first frame")
+    scene.run(until: scene.waits.clock + 0.5 / Art.fps(of: "couch") + 1e-6)
+    #expect(scene.frame == 1, "at twice the rate")
+    scene.playback.stop()
+}
+
 private let restingKeys = ["restingBody", "tv", "glint0", "glint1"]
 
 @MainActor

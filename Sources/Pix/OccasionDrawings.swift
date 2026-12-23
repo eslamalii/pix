@@ -39,6 +39,8 @@ final class OccasionDrawings {
     private var perchesShown = 0
     /// Dusk or night: dark enough for the glows.
     private var dark = false
+    /// Where the Room rests scrolled to; nil while it scrolls or before it has said, when any glow may be in view.
+    private var scroll: CGFloat?
 
     init(art: ArtFiles = ArtFiles(), ticker: Ticker) {
         self.art = art
@@ -53,9 +55,9 @@ final class OccasionDrawings {
         world.addSublayer(stage)
         (self.stage, self.geometry) = (stage, geometry)
         if let over = perchOccasion { art.dropOccasionPropSheet(over) }  // a Room rebuilt after the day ended
-        (glows + perchGlows).forEach { ticker.remove($0.key) }
+        drop(glows + perchGlows)
         (props, glows, perchProps, perchGlows, perchOccasion) = ([], [], [], [], nil)  // the last Room's drawings went with it
-        inSeason = false
+        (inSeason, scroll) = (false, nil)
     }
 
     /// The day's Occasion Props: all four Perches' layers while today is an Occasion, the first `occasionPropsShown` visible;
@@ -63,8 +65,8 @@ final class OccasionDrawings {
     func update(_ props: Props) {
         guard let stage, let geometry else { return }
         if perchOccasion != props.occasion {
-            (perchProps + perchGlows.map(\.layer)).forEach { $0.removeFromSuperlayer() }
-            perchGlows.forEach { ticker.remove($0.key) }
+            perchProps.forEach { $0.removeFromSuperlayer() }
+            drop(perchGlows)
             if let over = perchOccasion { art.dropOccasionPropSheet(over) }  // the day's art leaves with the day
             perchOccasion = props.occasion
             (perchProps, perchGlows) = ([], [])
@@ -91,13 +93,32 @@ final class OccasionDrawings {
         perchesShown = props.occasionPropsShown
         withoutAnimation {
             for (perch, layer) in perchProps.enumerated() { layer.isHidden = perch >= perchesShown }
-            showPerchGlows()
+            shineGlows()
         }
     }
 
-    /// A placed Prop glows from dusk until dawn.
-    private func showPerchGlows() {
+    /// The Room has come to rest scrolled to `x`, or is scrolling (nil): glows off the bar stay off the ticker.
+    func scrolled(to x: CGFloat?) {
+        scroll = x
+        withoutAnimation { shineGlows() }
+    }
+
+    /// The faces and flames glow from dusk until dawn, and so does a placed Prop.
+    private func shineGlows() {
+        for glow in glows { shine(glow, dark) }
         for (perch, light) in perchGlows.enumerated() { shine(light, perch < perchesShown && dark) }
+    }
+
+    private func inView(_ frame: CGRect) -> Bool {
+        guard let scroll, let geometry else { return true }
+        return frame.maxX > -scroll && frame.minX < -scroll + geometry.barWidth
+    }
+
+    private func drop(_ glows: [Glow]) {
+        for glow in glows {
+            glow.layer.removeFromSuperlayer()
+            ticker.remove(glow.key)
+        }
     }
 
     /// A glow for one of the Occasion's Props: a flickering amber for Halloween's, twinkling warm lights for the holidays',
@@ -122,13 +143,14 @@ final class OccasionDrawings {
         return Glow(layer: light, levels: values.dropLast().map(Float.init), lap: .random(in: length), offset: .random(in: 0...2))
     }
 
-    /// Shows or hides a glow; only a shown one is on the ticker, so a glow by day schedules nothing.
-    private func shine(_ glow: Glow, _ on: Bool) {
+    /// Shows or hides a glow; only one shown and in view is on the ticker, so a glow by day or off the bar schedules nothing.
+    private func shine(_ glow: Glow, _ lit: Bool) {
+        let on = lit && inView(glow.layer.frame)
         guard glow.layer.isHidden == on else { return }
         glow.layer.isHidden = !on
         guard on else { return ticker.remove(glow.key) }
         let n = glow.levels.count
-        ticker.cycle(glow.key, every: glow.lap, offset: glow.offset, samples: n, appearance: { glow.levels[Int($0 * Double(n) + 1e-9) % n] }) {
+        ticker.cycle(glow.key, every: glow.lap, offset: glow.offset, samples: n, appearance: { Ticker.step($0, of: glow.levels) }) {
             [weak layer = glow.layer] in layer?.opacity = $0
         }
     }
@@ -143,10 +165,7 @@ final class OccasionDrawings {
             if now { dress() } else { undress() }
         }
         dark = daylight == .dusk || daylight == .night
-        withoutAnimation {
-            for glow in glows { shine(glow, dark) }
-            showPerchGlows()
-        }
+        withoutAnimation { shineGlows() }
         let occasion = Occasion(on: time, calendar: calendar)
         return inSeason || occasion != nil ? SkyTreats(season: inSeason ? .halloween : nil, occasion: occasion) : nil
     }
@@ -169,8 +188,8 @@ final class OccasionDrawings {
     }
 
     private func undress() {
-        for layer in props + glows.map(\.layer) { layer.removeFromSuperlayer() }
-        glows.forEach { ticker.remove($0.key) }
+        props.forEach { $0.removeFromSuperlayer() }
+        drop(glows)
         (props, glows) = ([], [])
     }
 
@@ -194,7 +213,7 @@ final class OccasionDrawings {
             bulb.frame = CGRect(x: CGFloat(n * 8 + 3), y: sky.bounds.height - 4, width: 2, height: 2)
             bulb.backgroundColor = color(palette[n % palette.count])
             bulb.name = "bulb"
-            cycles.cycle(bulb, "bulb", every: .random(in: 1...2), offset: .random(in: 0...2), samples: 4, appearance: { levels[Int($0 * 4 + 1e-9) % 4] }) {
+            cycles.cycle(bulb, "bulb", every: .random(in: 1...2), offset: .random(in: 0...2), samples: 4, appearance: { Ticker.step($0, of: levels) }) {
                 $0.opacity = $1
             }
             sky.addSublayer(bulb)
@@ -234,7 +253,7 @@ final class OccasionDrawings {
             let bat = pixelCrisp(art.halloweenImage("bat"))
             bat.name = "bat"
             bat.bounds = CGRect(origin: .zero, size: Halloween.bat)
-            cycles.cycle(bat, "flap", every: 0.4, offset: 0, samples: 2, appearance: { beats[Int($0 * 2 + 1e-9) % 2] }) { $0.contentsRect = $1 }
+            cycles.cycle(bat, "flap", every: 0.4, offset: 0, samples: 2, appearance: { Ticker.step($0, of: beats) }) { $0.contentsRect = $1 }
             // Across the pane in 3 points of rise and fall, a whole point at a time, over a random 9-14 s.
             let y = pane.height * height, wide = Halloween.bat.width, size = Halloween.bat
             let path = [CGPoint(x: -wide, y: y), CGPoint(x: pane.width / 2, y: y + 3), CGPoint(x: pane.width + wide, y: y - 1)]

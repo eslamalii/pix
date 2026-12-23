@@ -169,13 +169,16 @@ private func skyWatching(_ time: String, fps: Int = 1000) -> (waits: TickerWaits
 @Test func theShootingStarSchedulesNothingBetweenFlightsAndFliesInWholePointsFadingOut() throws {
     let (waits, _, life, world) = skyWatching("2026-10-21T22:00:00Z")
     let streak = try #require(life.sublayers?.first { $0.name == "shootingStar" })
-    let seen = watch([streak], on: waits, for: 400)[0].dropFirst()
+    let watched = watch([streak], on: waits, for: 400)[0], seen = watched.dropFirst()
     let width = life.bounds.width, height = life.bounds.height
     // Flights: changes less than a second apart belong together; a flight is one gap shorter than a second at most.
     var flights: [[(time: Double, position: CGPoint, opacity: Float)]] = []
     for change in seen {
         if let last = flights.last?.last, change.time - last.time < 1 { flights[flights.count - 1].append(change) } else { flights.append([change]) }
     }
+    // The offset is random, so the watch may begin or end during a flight; one seen only in part doesn't count.
+    if watched[0].opacity > 0 { flights.removeFirst() }
+    if watched.last!.opacity > 0 { flights.removeLast() }
     #expect(flights.count >= 3)
     for flight in flights {
         #expect(flight.last!.time - flight[0].time < 1 && flight[0].opacity == 1 && flight.last!.opacity == 0)
@@ -185,7 +188,7 @@ private func skyWatching(_ time: String, fps: Int = 1000) -> (waits: TickerWaits
         #expect(zip(flight.dropFirst(), flight).allSatisfy { $0.position.x >= $1.position.x && $0.position.y <= $1.position.y + 0 && $0.opacity <= $1.opacity || $0.opacity == $1.opacity })
         #expect(Set(flight.map(\.opacity)).isSuperset(of: [1, 0.75, 0.5, 0.25, 0]))
     }
-    for (a, b) in zip(flights.dropFirst(), flights) { #expect((90...120).contains(a[0].time - b[0].time + 1e-3)) }
+    for (a, b) in zip(flights.dropFirst(), flights) { #expect((90 - 1e-3...120 + 1e-3).contains(a[0].time - b[0].time)) }
     withExtendedLifetime(world) {}
 }
 
@@ -202,7 +205,7 @@ private func skyWatching(_ time: String, fps: Int = 1000) -> (waits: TickerWaits
         #expect(zip(xs.dropFirst(), xs).filter { $0 > $1 }.allSatisfy { $0 - $1 == 1 })
         let steps = zip(changes.dropFirst(2), changes.dropFirst()).filter { $0.position.x > $1.position.x && $1.position.x > -Art.cloud.width }.map { $0.time - $1.time }  // (the step off the start is half as long)
         let duration = steps.reduce(0, +) / Double(steps.count) * Double(run)
-        #expect((50...90).contains(duration), "a lap lasts \(duration)")
+        #expect((50 - 1e-2...90 + 1e-2).contains(duration), "a lap lasts \(duration)")
         #expect(steps.allSatisfy { abs($0 - steps[0]) < 3e-3 })  // at 1000 fps, changes within a millisecond share a firing
     }
     withExtendedLifetime(world) {}
@@ -221,7 +224,7 @@ private func skyWatching(_ time: String, fps: Int = 1000) -> (waits: TickerWaits
         #expect(drops.filter { $0.position.y < $1.position.y }.allSatisfy { abs($0.position.x - $1.position.x) <= 1 && $1.position.y - $0.position.y <= 1 + 1e-9 })
         #expect(zip(changes.dropFirst(), changes).filter { $0.time - $1.time < 1e-9 }.isEmpty)  // never two at once
         let laps = changes.indices.filter { $0 > 0 && changes[$0].position.y > changes[$0 - 1].position.y }
-        if laps.count >= 2 { #expect((6...10).contains(changes[laps[1]].time - changes[laps[0]].time + 1e-3)) }
+        if laps.count >= 2 { #expect((6 - 1e-3...10 + 1e-3).contains(changes[laps[1]].time - changes[laps[0]].time)) }
     }
     withExtendedLifetime(world) {}
 }
@@ -312,7 +315,7 @@ private func seen(_ layers: [CALayer], on waits: TickerWaits, for seconds: Doubl
         for (a, b) in zip(starts, starts.dropFirst()) {
             #expect(changes[a].look.frame.width == 1 && changes[a].look.opacity == 1)
             #expect(zip(changes[a..<b].dropFirst(), changes[a..<b]).allSatisfy { $0.look.frame.width >= $1.look.frame.width && $0.look.opacity <= $1.look.opacity })
-            #expect((2...3).contains(changes[b].time - changes[a].time + 1e-3), "a period lasts \(changes[b].time - changes[a].time)")
+            #expect((2 - 1e-3...3 + 1e-3).contains(changes[b].time - changes[a].time), "a period lasts \(changes[b].time - changes[a].time)")
         }
     }
     withExtendedLifetime(world) {}
@@ -337,7 +340,7 @@ private func seen(_ layers: [CALayer], on waits: TickerWaits, for seconds: Doubl
         #expect(moves.filter { !wraps.contains($0) }.allSatisfy { origins[$0].x - origins[$0 - 1].x <= 1 })  // a point at a time
         if wraps.count >= 2 {
             let lap = changes[wraps[1]].time - changes[wraps[0]].time
-            #expect((9...14).contains(lap + 1e-2), "a lap lasts \(lap)")
+            #expect((9 - 1e-2...14 + 1e-2).contains(lap), "a lap lasts \(lap)")
         }
     }
     withExtendedLifetime(world) {}

@@ -20,8 +20,13 @@ final class RoomComposition {
     private lazy var occasions = OccasionDrawings(art: art, ticker: ticker)
     private lazy var sky = RoomSky(occasions: occasions, ticker: ticker, art: art)
     private(set) var world: CALayer?
-    /// Each monitor's code, where it rests and how tall a screen is.
-    private var monitors: [(code: CALayer, home: CGFloat, height: Int)] = []
+    /// A monitor's code, where it rests and how tall a screen is.
+    private struct Monitor {
+        var code: CALayer
+        var home: CGFloat
+        var height: Int
+    }
+    private var monitors: [Monitor] = []
 
     var onTime: (Date, TimeZone) -> Void = { _, _ in }
     var onCaption: (Caption) -> Void = { _ in }
@@ -51,6 +56,7 @@ final class RoomComposition {
         calendar.timeZone = timeZone
         playback.onFinished = { [weak self] in self?.send(.finished) }
         playback.showSkyLife = { [weak self] in self?.sky.show($0) }
+        playback.onScroll = { [weak self] in self?.occasions.scrolled(to: $0) }
         playback.showCaption = { [weak self] in self?.onCaption($0) }
         playback.showCode = { [weak self] in self?.showCode(line: $0) }
     }
@@ -82,8 +88,7 @@ final class RoomComposition {
             return screen.code
         }
         occasions.build(in: world, geometry: geometry)
-        playback.fps = room.fps
-        ticker.fps = room.fps
+        setFrameRate(room.fps)
         playback.build(in: world, geometry: geometry, at: start, mood: room.mood)
         propDrawing.build(in: world, geometry: geometry)
         if let lastStrip { world.insertSublayer(propDrawing.patches, above: lastStrip) }
@@ -171,7 +176,7 @@ final class RoomComposition {
     }
 
     /// A screen of lines of "code", which only moves when Playback asks (`showCode`).
-    private func codeScreen(in rect: CGRect) -> (screen: CALayer, code: (code: CALayer, home: CGFloat, height: Int)) {
+    private func codeScreen(in rect: CGRect) -> (screen: CALayer, code: Monitor) {
         let screen = CALayer()
         screen.name = "monitor"
         screen.frame = rect
@@ -192,7 +197,7 @@ final class RoomComposition {
             }
         }
         screen.addSublayer(lines)
-        return (screen, (lines, lines.position.y, Int(rect.height)))
+        return (screen, Monitor(code: lines, home: lines.position.y, height: Int(rect.height)))
     }
 
 }

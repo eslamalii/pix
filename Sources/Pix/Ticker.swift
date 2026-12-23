@@ -31,7 +31,8 @@ final class Ticker {
     /// Bumped with each wait asked for, so a superseded one that fires anyway can't apply anything.
     private var generation = 0
 
-    /// The cap: no two applications come closer than 1/fps. A new value counts from the next wait.
+    /// The cap, counted from when an application was due: one after a late timer may follow a little sooner than 1/fps,
+    /// and the average never exceeds it. A new value counts from the next wait.
     var fps = 12 { didSet { arm() } }
 
     /// Seconds since it started.
@@ -44,7 +45,7 @@ final class Ticker {
         origin = now()
     }
 
-    convenience init(timing: PlaybackTiming) { self.init(after: timing.after) }
+    convenience init(timing: PlaybackTiming) { self.init(after: timing.after, now: timing.now) }
 
     /// Runs `schedule` under `key`, in place of any earlier one. It is asked from now on.
     func register(_ key: String, _ schedule: @escaping Schedule) {
@@ -54,9 +55,10 @@ final class Ticker {
     }
 
     /// A loop of discrete changes: `keys` are fractions of `period` (like keyTimes), each applied when the loop reaches
-    /// it, starting from now. What shows before the first key is the caller's to set.
-    func loop(_ key: String, every period: Double, _ keys: [(at: Double, apply: @MainActor () -> Void)]) {
-        let start = time
+    /// it, starting at `begin` (now). What shows before the first key is the caller's to set; no keys drops `key`.
+    func loop(_ key: String, every period: Double, from begin: Double? = nil, _ keys: [(at: Double, apply: @MainActor () -> Void)]) {
+        guard !keys.isEmpty else { return remove(key) }
+        let start = begin ?? time
         register(key) { after in
             var lap = max(0, Int(((after - start) / period).rounded(.down)))
             while true {
@@ -128,7 +130,7 @@ final class Ticker {
             batch[key] = apply
             entries[key] = next.map { Entry(schedule: entry.schedule, next: $0) }
         }
-        lastApplied = now  // before the changes: one of them may stop the ticker, and its clock starts over
+        lastApplied = target  // not now, or late timers pile up; before the changes: one of them may stop the ticker, and its clock starts over
         withoutAnimation {
             while let key = batch.keys.first { batch.removeValue(forKey: key)?() }
         }
@@ -139,6 +141,9 @@ final class Ticker {
 extension Ticker {
     /// The key for a schedule that belongs to `layer`, so removing the layer means removing this too.
     nonisolated static func key(_ prefix: String, for layer: CALayer) -> String { "\(prefix)\(ObjectIdentifier(layer).hashValue)" }
+
+    /// The one of `steps` showing a fraction `f` of the way through a lap they share evenly.
+    nonisolated static func step<T>(_ f: Double, of steps: [T]) -> T { steps[Int(f * Double(steps.count) + 1e-9) % steps.count] }
 
     /// Plays `appearance(f)`, for f the fraction of the way through a lap of `lap` seconds, forever, starting `offset` seconds
     /// in: `apply` is given the appearance now, and then each one the lap changes to. `samples` per lap say how finely to look;
@@ -155,16 +160,6 @@ extension Ticker {
             shown = next
         }
         apply(appearance(phase))
-        guard !changes.isEmpty else { return }
-        let begin = time - phase * lap
-        register(key) { after in
-            var n = max(0, Int(((after - begin) / lap).rounded(.down)))
-            while true {
-                for change in changes where begin + (Double(n) + change.at) * lap > after {
-                    return Change(due: begin + (Double(n) + change.at) * lap) { apply(change.appearance) }
-                }
-                n += 1
-            }
-        }
+        loop(key, every: lap, from: time - phase * lap, changes.map { change in (change.at, { @MainActor in apply(change.appearance) }) })
     }
 }

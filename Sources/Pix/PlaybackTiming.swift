@@ -1,11 +1,13 @@
 import AppKit
 
-/// The two ways playback waits: finite Core Animation transactions and delayed Stroll/Pastime beats.
+/// The two ways playback waits, finite Core Animation transactions and delayed beats, and the clock the beats are
+/// measured on.
 /// Tests can deliver obsolete callbacks deliberately; Playback still owns whether they are valid.
 @MainActor
 struct PlaybackTiming {
     var transaction: @MainActor (_ animations: () -> Void, _ completion: @escaping @MainActor () -> Void) -> Void
     var after: @MainActor (_ seconds: Double, _ work: @escaping @MainActor () -> Void) -> (() -> Void)
+    var now: @MainActor () -> Double = { CACurrentMediaTime() }
 
     static var live: PlaybackTiming {
         PlaybackTiming(

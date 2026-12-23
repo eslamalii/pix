@@ -20,6 +20,9 @@ flowchart TD
     Composition --> Drawings[RoomProps and RoomSky: Room drawing]
     Playback --> Geometry[RoomGeometry and art contract]
     Drawings --> Geometry
+    Composition --> Ticker[Ticker: endless changes]
+    Playback --> Ticker
+    Drawings --> Ticker
     Playback --> Art[ArtFiles: Skin resolution]
     Drawings --> Art
 ```
@@ -41,6 +44,7 @@ An owner controls the state, rules and invariants in its row. Other modules requ
 | Garden, Mug, Lamp, FidgetClock, WaitingMoments | Their own small sets of related state and rules | Routine supplies relevant facts; these modules hide their bookkeeping |
 | RoomComposition | Sending Routine Events, sampling Room time, scheduling wakes, saving the Routine's changed Saved value, coordinating drawings and executing Steps | Room changes, Moments and lifecycle → coordinated Room execution |
 | Playback | Executing a Step; movement, body and face, effects, cancellation, stale callbacks and exactly-once completion | Step, geometry, art and timing → drawings and completion |
+| TypingRhythm | How Pix types: bursts and pauses (`AmbientCore`); Playback draws it | Agent working state → the next stretch of typing or stillness |
 | RoomProps / RoomSky | Stationary Prop drawings / sky conditions and visible sky life | Props or time/visibility/geometry → drawings; no Routine decisions |
 | Ticker | Endless motion: when each repeating change is due, applying due changes together, never faster than the power fps (ADR 0002) | Registered schedules, fps and time → layer changes; pauses with the Room |
 | PixView | View attachment, size, build/teardown, touch interpretation, Clock and Caption drawings | Room, Moment and user choices → visible Room and touch callbacks |

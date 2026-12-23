@@ -18,9 +18,9 @@ final class TickerWaits {
         return { self.cancelled += 1 }
     }, now: { self.clock })
 
-    /// Delivers the latest wait, even if it was cancelled, with the clock at the time it was asked to fire.
-    func fire() {
-        clock = max(clock, targets.last ?? clock)
+    /// Delivers the latest wait, even if it was cancelled, with the clock at the time it was asked to fire, or `late` after it.
+    func fire(late: Double = 0) {
+        clock = max(clock, (targets.last ?? clock) + late)
         works.last?()
     }
 }
@@ -242,4 +242,23 @@ func aChangeThatRemovesOrReplacesAnotherScheduleDropsItsChangeFromTheSameBatch(r
     waits.fire()  // at 5 s
     waits.ticker.loop("b", every: 1, [(0.5, {})])
     #expect(waits.delays.last == 0.5)
+}
+
+@MainActor
+@Test func aTickerFromPlaybacksTimingReadsItsClockToo() {
+    var clock = 100.0
+    var timing = PlaybackTiming.live
+    timing.now = { clock }
+    let ticker = Ticker(timing: timing)
+    clock = 103
+    #expect(ticker.time == 3)
+}
+
+@MainActor
+@Test func aCycleThatNeverChangesDropsTheOlderScheduleUnderItsKey() {
+    let ticker = TickerWaits().ticker
+    ticker.cycle("a", every: 2, offset: 0, samples: 2, appearance: { $0 < 0.5 }) { _ in }
+    #expect(ticker.has("a"))
+    ticker.cycle("a", every: 2, offset: 0, samples: 2, appearance: { _ in true }) { _ in }
+    #expect(!ticker.has("a"))
 }
