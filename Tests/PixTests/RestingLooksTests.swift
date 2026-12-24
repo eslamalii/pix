@@ -16,10 +16,9 @@ private final class RestScene {
     let spot: Spot
     init(_ spot: Spot, _ mood: Mood = .content, fps: Int = 1000) {
         self.spot = spot
-        waits.ticker.fps = fps
         playback = Playback(timing: PlaybackTiming(transaction: { animations, done in animations(); self.completions.append(done) }, after: { _, _ in {} }),
                             ticker: waits.ticker, art: ArtFiles(classicFolder: repoArt))
-        playback.fps = fps
+        playback.setFrameRate(fps, endless: fps)
         playback.build(in: world, geometry: RoomGeometry(barWidth: CGFloat(Art.stripWidth)), at: spot, mood: mood)
         playback.run(.idle(spot, mood))
     }

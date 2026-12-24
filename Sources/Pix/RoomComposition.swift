@@ -16,7 +16,6 @@ final class RoomComposition {
     /// Bumped with each wake asked for, so a superseded one that fires anyway can't reach the Routine.
     private var wakeGeneration = 0
     private var calendar: Calendar
-    private var room: Room?
     private lazy var occasions = OccasionDrawings(art: art, ticker: ticker)
     private lazy var sky = RoomSky(occasions: occasions, ticker: ticker, art: art)
     private(set) var world: CALayer?
@@ -63,7 +62,6 @@ final class RoomComposition {
 
     func build(in host: CALayer, geometry: RoomGeometry, room: Room) {
         if world != nil { stop() }
-        self.room = room
         let start = routine.lastSpot ?? room.spot
         let world = CALayer()
         world.name = "world"
@@ -88,7 +86,7 @@ final class RoomComposition {
             return screen.code
         }
         occasions.build(in: world, geometry: geometry)
-        setFrameRate(room.fps)
+        playback.setFrameRate(room.fps, endless: room.endlessFps)
         playback.build(in: world, geometry: geometry, at: start, mood: room.mood)
         propDrawing.build(in: world, geometry: geometry)
         if let lastStrip { world.insertSublayer(propDrawing.patches, above: lastStrip) }
@@ -97,9 +95,7 @@ final class RoomComposition {
     }
 
     func update(to room: Room) {
-        let fpsChanged = room.fps != self.room?.fps
-        self.room = room
-        if fpsChanged { setFrameRate(room.fps) }
+        playback.setFrameRate(room.fps, endless: room.endlessFps)
         send(.roomChanged(room))
     }
 
@@ -150,11 +146,6 @@ final class RoomComposition {
         }
     }
 
-    private func setFrameRate(_ fps: Int) {
-        playback.fps = fps
-        ticker.fps = fps
-    }
-
     func stop() {
         send(.sceneStopped)
         guard let world else { return }
@@ -165,7 +156,6 @@ final class RoomComposition {
         world.removeFromSuperlayer()
         monitors = []
         self.world = nil
-        room = nil
     }
 
     /// Moves every monitor's code up to `line` lines (2 points each), wrapping after a whole screen.

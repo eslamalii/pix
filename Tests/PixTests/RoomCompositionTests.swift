@@ -107,6 +107,39 @@ private final class RoomExecution {
     }
 }
 
+@MainActor
+@Test func atTheWindowOnBatteryTheStrollTicksSixTimesASecondWhileWalksKeepTheirRate() {
+    let execution = RoomExecution()
+    execution.build(at: .window, fps: 10)
+    #expect(execution.composition.step == .stroll(to: .left) && execution.composition.fps == 10)
+    let waits = execution.tickerWaits, from = execution.composition.pix.position.x
+    var ticks = 0
+    while waits.clock < 30 {
+        waits.fire()
+        ticks += 1
+    }
+    #expect(Double(ticks) <= 6 * waits.clock + 1, "\(ticks) ticks in \(waits.clock) s")
+    let walked = abs(execution.composition.pix.position.x - from)
+    #expect(abs(walked - 6 * waits.clock) <= 1.5, "\(walked) points in \(waits.clock) s")
+    execution.composition.stop()
+}
+
+@MainActor
+@Test func theTickersRateFollowsTheSpotAsWellAsThePower() {
+    let execution = RoomExecution()
+    let ticker = execution.tickerWaits.ticker
+    func room(_ spot: Spot, fps: Int) -> Room { Room(spot: spot, activity: .other, mood: .content, fps: fps) }
+    execution.build(at: .window, fps: 10)
+    #expect(ticker.fps == 6)
+    execution.composition.update(to: room(.desk, fps: 10))
+    #expect(ticker.fps == 10 && execution.composition.fps == 10)
+    execution.composition.update(to: room(.window, fps: 10))
+    #expect(ticker.fps == 6 && execution.composition.fps == 10)
+    execution.composition.update(to: room(.window, fps: 30))
+    #expect(ticker.fps == 30 && execution.composition.fps == 30)
+    execution.composition.stop()
+}
+
 /// Every animation in `layer` and below that loops forever.
 @MainActor
 private func loops(in layer: CALayer) -> [(layer: String, key: String, animation: CAAnimation)] {

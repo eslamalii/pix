@@ -262,3 +262,36 @@ func aChangeThatRemovesOrReplacesAnotherScheduleDropsItsChangeFromTheSameBatch(r
     ticker.cycle("a", every: 2, offset: 0, samples: 2, appearance: { _ in true }) { _ in }
     #expect(!ticker.has("a"))
 }
+
+/// Real time, so only order and arrival are asserted: a loaded machine may be late, never early.
+@MainActor
+private func eventually(_ done: () -> Bool) async throws {
+    for _ in 0..<1000 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(done())
+}
+
+@MainActor
+@Test func theLiveTickerWaitFiresAgainAndAgainFromInsideItsOwnWork() async throws {
+    let wait = try #require(PlaybackTiming.live.tickerAfter)
+    var fired: [Int] = []
+    _ = wait(0.01) {
+        fired.append(1)
+        _ = wait(0.01) { fired.append(2) }
+    }
+    try await eventually { fired == [1, 2] }
+}
+
+@MainActor
+@Test func aCancelledOrReplacedLiveWaitNeverFiresAndAnOldCancelLeavesTheNewerWait() async throws {
+    let wait = try #require(PlaybackTiming.live.tickerAfter)
+    var fired: [String] = []
+    let cancel = wait(0.01) { fired.append("cancelled") }
+    cancel()
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(fired.isEmpty)
+    let old = wait(0.01) { fired.append("replaced") }
+    _ = wait(0.05) { fired.append("new") }
+    old()
+    try await eventually { !fired.isEmpty }
+    #expect(fired == ["new"])
+}

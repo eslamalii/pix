@@ -35,15 +35,8 @@ final class Playback {
     private(set) var step: Routine.Step?
     /// Where the Stroll's walk is headed, while "strollSteps" is on the ticker.
     private var strollEnd: CGFloat = 0
-    /// The cap for animations started from now on (nothing loops on Core Animation). A new one also re-paces a Stroll
-    /// that is walking, legs and all.
-    var fps = 12 {
-        didSet {
-            guard ticker.has("strollSteps"), RoomGeometry.strollPace(fps: fps) != RoomGeometry.strollPace(fps: oldValue) else { return }
-            withoutAnimation { pix.position.y = px(Art.floor) }  // a new bounce moves Pix only at its first change
-            stroll(to: strollEnd, token: token)
-        }
-    }
+    /// The cap for animations started from now on (nothing loops on Core Animation). The ticker has its own.
+    private(set) var fps = 12
     var hat: Hat? { didSet { showHat() } }
     var onFinished: () -> Void = {}
     var showSkyLife: (Bool) -> Void = { _ in }
@@ -62,6 +55,16 @@ final class Playback {
         self.timing = timing
         self.ticker = ticker ?? Ticker(timing: timing)
         self.art = art
+    }
+
+    /// `fps` caps finite motion, `endless` the ticker. A new ticker pace also re-paces a Stroll that is walking, legs and all.
+    func setFrameRate(_ fps: Int, endless: Int) {
+        let pace = RoomGeometry.strollPace(fps: ticker.fps)
+        self.fps = fps
+        ticker.fps = endless
+        guard ticker.has("strollSteps"), RoomGeometry.strollPace(fps: endless) != pace else { return }
+        withoutAnimation { pix.position.y = px(Art.floor) }  // a new bounce moves Pix only at its first change
+        stroll(to: strollEnd, token: token)
     }
 
     func build(in world: CALayer, geometry: RoomGeometry, at spot: Spot, mood: Mood) {
@@ -371,7 +374,7 @@ final class Playback {
 
         case .stroll(let to):
             toX = to
-            duration = RoomGeometry.strollDuration(from: fromX, to: toX, fps: fps)
+            duration = RoomGeometry.strollDuration(from: fromX, to: toX, fps: ticker.fps)
         }
 
         guard abs(toX - fromX) >= 1 else { return finish() }
@@ -412,7 +415,7 @@ final class Playback {
         let frames = showSheet(walkBody)
         body.removeAnimation(forKey: "frames")
         // A slower pace takes slower strides, or the feet slide.
-        let cycle = Double(frames) / Art.fps(of: walkBody) * RoomGeometry.strollFullPace / RoomGeometry.strollPace(fps: fps)
+        let cycle = Double(frames) / Art.fps(of: walkBody) * RoomGeometry.strollFullPace / RoomGeometry.strollPace(fps: ticker.fps)
         loopBody("strollBody", every: cycle, frames: frames)
         let pix = pix
         let bob: (CGFloat) -> @MainActor () -> Void = { rise in { pix.position.y = px(Art.floor) + rise } }
@@ -423,7 +426,7 @@ final class Playback {
     /// The Stroll's steps from where Pix stands, at the pace the fps allows now.
     private func stepStroll(to toX: CGFloat, token mine: Int) {
         strollEnd = toX
-        let pix = pix, fromX = pix.position.x, pace = RoomGeometry.strollPace(fps: fps)
+        let pix = pix, fromX = pix.position.x, pace = RoomGeometry.strollPace(fps: ticker.fps)
         let start = ticker.time, steps = Int(abs(toX - fromX).rounded(.up)), sign: CGFloat = toX < fromX ? -1 : 1
         ticker.register("strollSteps") { [weak self] after in
             let step = Int(((after - start) * pace + 1e-9).rounded(.down)) + 1

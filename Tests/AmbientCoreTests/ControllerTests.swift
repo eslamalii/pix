@@ -859,6 +859,11 @@ func theFrameRateFollowsThePower(power: Power, fps: Int) {
     #expect(power.fps == fps)
 }
 
+@Test(arguments: [(Spot.window, 30, 30), (.window, 10, 6), (.window, 6, 6), (.desk, 10, 10)])
+func endlessMotionAtTheWindowIsSlowerOffTheCharger(spot: Spot, fps: Int, endless: Int) {
+    #expect(Room(spot: spot, activity: .other, mood: .content, fps: fps).endlessFps == endless)
+}
+
 // MARK: - The user's AI agent
 
 func agentRoom(_ spot: Spot, _ activity: Activity, _ mood: Mood = .content) -> Bar {

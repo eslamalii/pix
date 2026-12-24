@@ -174,7 +174,7 @@ private func isGlint(_ layer: CALayer) -> Bool { layer.bounds.size == CGSize(wid
     playback.onFinished = { finished += 1 }
     playback.run(.walk(to: .desk))
     let walkDone = try #require(waits.transactions.last)
-    playback.fps = 6
+    playback.setFrameRate(6, endless: 6)
     #expect(waits.transactions.count == 1)
     #expect(playback.pix.animation(forKey: "slide-position.x")?.preferredFrameRateRange.maximum == 12)
     walkDone()
@@ -183,7 +183,7 @@ private func isGlint(_ layer: CALayer) -> Bool { layer.bounds.size == CGSize(wid
     playback.run(.moment(.reaction(.wave)))
     let momentDone = try #require(waits.transactions.last)
     #expect(playback.pix.sublayers?.contains { $0.animation(forKey: "frames")?.preferredFrameRateRange.maximum == 6 } == true)
-    playback.fps = 10
+    playback.setFrameRate(10, endless: 10)
     #expect(waits.transactions.count == 2)
     playback.run(.idle(.couch, .content))  // the couch's resting body is the ticker's, not a Core Animation loop
     momentDone()
@@ -321,9 +321,8 @@ private final class StrollScene {
     var finished = 0
 
     init(fps: Int) {
-        ticks.ticker.fps = fps
         (playback, world) = playing(waits, ticks: ticks, art: ArtFiles(classicFolder: repoArt))
-        playback.fps = fps
+        playback.setFrameRate(fps, endless: fps)
         from = playback.pix.position.x
         to = RoomGeometry(barWidth: CGFloat(Art.stripWidth)).strollEnd(.left)
         playback.onFinished = { [unowned self] in finished += 1 }
@@ -443,8 +442,7 @@ func aSlowerStrollSlowsItsLegsWithIt(fps: Int) throws {
     let scene = StrollScene(fps: 30)
     for _ in 0..<20 { scene.nextStep() }
     while scene.playback.pix.position.y == px(Art.floor) { scene.ticks.fire() }  // mid-bounce, Pix up
-    scene.playback.fps = 6
-    scene.ticks.ticker.fps = 6
+    scene.playback.setFrameRate(6, endless: 6)
     #expect(scene.playback.pix.position.y == px(Art.floor))
     let lap = try walkLap(scene)
     #expect(abs(lap - artLap(scene) * 2) < 1.0 / 30 + 1e-6, "\(lap) for \(artLap(scene) * 2)")
@@ -536,8 +534,7 @@ func aFinishedStrollLeavesPixOnTheFloorWhenTheStopStartsAtOnce(fps: Int) {
 func aStrollThatLosesTheChargerMidWayStillMovesAPointAStepAndArrivesOnce(fps: Int) {
     let scene = StrollScene(fps: 30)
     for _ in 0..<20 { scene.nextStep() }
-    scene.playback.fps = fps
-    scene.ticks.ticker.fps = fps
+    scene.playback.setFrameRate(fps, endless: fps)
     var last = scene.x
     while scene.walking {
         scene.nextStep()
@@ -552,8 +549,7 @@ func aStrollThatLosesTheChargerMidWayStillMovesAPointAStepAndArrivesOnce(fps: In
 @Test func aStrollThatGetsTheChargerMidWaySpeedsUp() {
     let scene = StrollScene(fps: 6)
     for _ in 0..<20 { scene.nextStep() }
-    scene.playback.fps = 30
-    scene.ticks.ticker.fps = 30
+    scene.playback.setFrameRate(30, endless: 30)
     let start = scene.ticks.clock, from = scene.x
     for _ in 0..<60 { scene.nextStep() }
     #expect(abs(abs(scene.x - from) - 60) < 1e-6)

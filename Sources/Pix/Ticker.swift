@@ -45,7 +45,7 @@ final class Ticker {
         origin = now()
     }
 
-    convenience init(timing: PlaybackTiming) { self.init(after: timing.after, now: timing.now) }
+    convenience init(timing: PlaybackTiming) { self.init(after: timing.tickerAfter ?? timing.after, now: timing.now) }
 
     /// Runs `schedule` under `key`, in place of any earlier one. It is asked from now on.
     func register(_ key: String, _ schedule: @escaping Schedule) {
