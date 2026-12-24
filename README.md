@@ -22,7 +22,7 @@ Pix lives in a cozy pixel room on your Touch Bar and moves through the day in rh
 
 It blinks, waters its plant, turns on its desk lamp at dusk, steams when your Mac runs hot, hops when you plug in power, and greets you warmly when you return.
 
-Free, open source, 100% private, and featherlight (about **2% of one CPU core**, and nothing once the bar dims).
+Free, open source, 100% private, and featherlight (about **2% of one CPU core** at rest).
 
 ---
 
@@ -266,7 +266,7 @@ Add to `~/.codex/hooks.json`, then run `/hooks` in Codex to trust:
 - **100% On-Device:** Pix **never connects to the internet**. No analytics, no telemetry.
 - **Zero Inspection:** Only detects frontmost app bundle ID (e.g. `com.apple.dt.Xcode`). Never reads screen or keystrokes.
 - **Featherlight:** Sleeps completely when display turns off or Pix is hidden.
-- **Measured CPU:** with the Touch Bar lit, Pix at rest at the desk costs about 1.5% of one core in TouchBarServer (the macOS process that draws the bar) plus 0.3% in Pix itself (M1, on battery). The bar is only redrawn when something on it changes, and once the bar dims it costs nothing.
+- **Measured CPU:** with the Touch Bar lit, Pix at rest at the desk costs about 1.4% of one core in TouchBarServer (the macOS process that draws the bar) plus 0.2% in Pix itself, and about 3% plus 0.5% while an Agent works (M1, on battery). The bar is only redrawn when something on it changes. Once the bar dims, macOS stops drawing it, but Pix itself keeps running and still uses a little CPU.
 
 ---
 
