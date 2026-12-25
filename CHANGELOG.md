@@ -3,11 +3,17 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.3.2] - 2026-12-25
 
 ### Changed
 
-- **Less CPU on the Touch Bar:** on battery with the bar lit, Pix and the system's Touch Bar process together use about 63% less at the desk, 38% less at the window and 27% less while an Agent works, compared with 1.3.1.
+- **Less CPU on the Touch Bar:** with the bar lit, Pix and the system's Touch Bar process together use less than in 1.3.1 in every scene we measured. On battery it is about 63% less at the desk, 38% less at the window and 27% less while an Agent works; on the charger, about 50%, 56% and 35% less.
+
+- **Pix types in bursts:** at the desk, Pix now types for a few seconds, then rests its hands for a few, and the code on the monitors moves only while it types. While an Agent works, Pix types nonstop, as before.
+
+- **Smoother walks on the charger:** walks between Spots, hops and other short movements play at 30 frames a second on the charger instead of 12.
+
+- **A calmer window:** Pix strolls at half its old pace at the window, and the sky there moves in fewer steps.
 
 ## [1.3.1] - 2026-11-21
 
