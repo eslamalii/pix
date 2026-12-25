@@ -17,7 +17,7 @@ private final class OccasionDay {
     private let done: Completions
     private final class Completions { var all: [@MainActor () -> Void] = [] }
 
-    init(_ start: String, spot: Spot = .window, placedOn: String? = nil, art: ArtFiles = ArtFiles(), fps: Int = 12) {
+    init(_ start: String, spot: Spot = .window, placedOn: String? = nil, art: ArtFiles = ArtFiles()) {
         let zone = TimeZone(secondsFromGMT: 0)!
         let saved = Routine.Saved(occasionPropsPlacedOn: placedOn ?? String(start.prefix(10)))
         let holder = TimeHolder()
@@ -30,7 +30,7 @@ private final class OccasionDay {
         (self.holder, self.done) = (holder, done)
         holder.time = date(start)
         composition.build(in: host, geometry: RoomGeometry(barWidth: CGFloat(Art.stripWidth)),
-                          room: Room(spot: spot, activity: .other, mood: .content, fps: fps))
+                          room: Room(spot: spot, activity: .other, mood: .content, fps: 12))
     }
     private let holder: TimeHolder
     private final class TimeHolder { var time = Date() }
@@ -91,7 +91,8 @@ private func expectStepping(_ changes: [(time: Double, opacity: Float)], levels:
 func eachOccasionsPlacedPropsGlowAtNightInStepsAndNotByDay(look: (day: String, levels: [Float], lap: ClosedRange<Double>)) {
     var checked = 0
     for spot in spotOnEachStrip {
-        let night = OccasionDay(look.day + "T22:00:00Z", spot: spot, fps: 1000)
+        let night = OccasionDay(look.day + "T22:00:00Z", spot: spot)
+        night.waits.ticker.fps = 1000  // no cap, so every step shows when it is due
         defer { night.composition.stop() }
         #expect(night.glows.count == 4)
         let glows = inView(night.glows, Art.perches.map(\.strip), at: spot)
@@ -110,7 +111,8 @@ func eachOccasionsPlacedPropsGlowAtNightInStepsAndNotByDay(look: (day: String, l
 @Test func theSeasonsFacesAndFlamesFlickerInStepsFromDuskAndAreOffTheTickerByDay() {
     var checked = 0
     for spot in spotOnEachStrip {
-        let day = OccasionDay("2026-10-30T22:00:00Z", spot: spot, fps: 1000)
+        let day = OccasionDay("2026-10-30T22:00:00Z", spot: spot)
+        day.waits.ticker.fps = 1000  // no cap, so every step shows when it is due
         defer { day.composition.stop() }
         #expect(day.faces.count == Halloween.glows.count)
         let faces = inView(day.faces, Halloween.glows.map(\.strip), at: spot)

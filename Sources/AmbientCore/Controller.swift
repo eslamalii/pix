@@ -30,11 +30,9 @@ public struct Power: Equatable, Sendable {
     /// Running low on battery: Pix runs low with it.
     var low: Bool { onBattery && (level ?? 100) <= Rules.lowBattery }
 
-    static let chargerFps = 30
-
     /// Frames per second: 30 on the charger for smooth walks, scrolls and hops (resting art steps at its own rate), and
     /// less power means fewer. A low battery gets the fewest, like Low Power Mode: Pix rests to save it.
-    public var fps: Int { lowPowerMode || low ? 6 : onBattery ? 10 : Self.chargerFps }
+    public var fps: Int { lowPowerMode || low ? 6 : onBattery ? 10 : 30 }
 }
 
 public enum Reaction: String, Sendable, CaseIterable { case wave, jump, shh, yawn, huff, dizzy, pet }
@@ -79,8 +77,9 @@ public struct Room: Equatable, Sendable {
         (self.spot, self.activity, self.mood, self.fps, self.agentWorking, self.hot, self.focusing) = (spot, activity, mood, fps, agentWorking, hot, focusing)
     }
 
-    /// The cap for endless motion. At the window something is nearly always due, so off the charger it gets 6 at most.
-    public var endlessFps: Int { spot == .window && fps < Power.chargerFps ? min(6, fps) : fps }
+    /// The cap for endless motion, on the charger too: every step redraws the whole Touch Bar. At the window something is
+    /// nearly always due, so it gets fewer.
+    public var endlessFps: Int { min(spot == .window ? 6 : 10, fps) }
 }
 
 /// What an Agent (one conversation with the user's AI coding agent: Claude Code, Codex, Cursor…) is doing, as its hooks

@@ -859,8 +859,8 @@ func theFrameRateFollowsThePower(power: Power, fps: Int) {
     #expect(power.fps == fps)
 }
 
-@Test(arguments: [(Spot.window, 30, 30), (.window, 10, 6), (.window, 6, 6), (.desk, 10, 10)])
-func endlessMotionAtTheWindowIsSlowerOffTheCharger(spot: Spot, fps: Int, endless: Int) {
+@Test(arguments: [(Spot.window, 30, 6), (.window, 10, 6), (.window, 6, 6), (.desk, 30, 10), (.desk, 10, 10), (.desk, 6, 6)])
+func endlessMotionIsCappedOnTheChargerTooAndSlowerAtTheWindow(spot: Spot, fps: Int, endless: Int) {
     #expect(Room(spot: spot, activity: .other, mood: .content, fps: fps).endlessFps == endless)
 }
 

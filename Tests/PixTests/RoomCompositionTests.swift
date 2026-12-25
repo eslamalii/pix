@@ -136,7 +136,7 @@ private final class RoomExecution {
     execution.composition.update(to: room(.window, fps: 10))
     #expect(ticker.fps == 6 && execution.composition.fps == 10)
     execution.composition.update(to: room(.window, fps: 30))
-    #expect(ticker.fps == 30 && execution.composition.fps == 30)
+    #expect(ticker.fps == 6 && execution.composition.fps == 30)
     execution.composition.stop()
 }
 
