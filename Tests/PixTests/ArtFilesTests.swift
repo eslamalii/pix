@@ -172,9 +172,9 @@ func invalidSkinHatSheetsUseClassic(size: (Int, Int)) throws {
         let world = try #require(layer("world", of: view))
         let pix = try #require(layer("pix", of: view))
         let strips = try #require(world.sublayers?.filter { $0.name == "roomStrip" })
-        let cloud = try #require(layer("skyLife", of: view)?.sublayers?.first { $0.animation(forKey: "drift") != nil })
-        let body = try #require(pix.sublayers?.first { $0.animation(forKey: "frames") != nil })
-        let face = try #require(pix.sublayers?.first { $0.animation(forKey: "blink") != nil })
+        let cloud = try #require(layer("skyLife", of: view)?.sublayers?.first { $0.name == "cloud" })
+        let body = try #require(pix.sublayers?.first { $0.name == "body" })
+        let face = try #require(pix.sublayers?.first { $0.name == "face" })
         let mug = try #require(layer("mugGone", of: view))
         let plant = try #require(layer("thirstyPlant", of: view))
         let caption = try #require(layer("captionIcon", of: view))
@@ -240,13 +240,13 @@ func invalidSkinHatSheetsUseClassic(size: (Int, Int)) throws {
     let props = try #require(world.sublayers?.first { $0.name == "occasionProps" })
     let sky = try #require(world.sublayers?.first { $0.name == "skyBox" }?.sublayers?.first { $0.name == "skyLife" })
     #expect(props.sublayers?.isEmpty != false)
-    #expect(sky.sublayers?.contains { $0.animation(forKey: "fly") != nil } == false)
+    #expect(sky.sublayers?.contains { $0.name == "bat" } == false)
 
     time = date("2026-10-24T00:00:00Z")
     composition.refreshTime()
     let strips = try #require(props.sublayers?.prefix(Art.strips.count))
     let moon = try #require(sky.sublayers?.first { $0.bounds.size == Halloween.moon && $0.contents != nil })
-    let bats = try #require(sky.sublayers?.filter { $0.animation(forKey: "fly") != nil })
+    let bats = try #require(sky.sublayers?.filter { $0.name == "bat" })
     #expect(bats.count == 3)
     let seasonal = Array(zip(strips, Art.strips.map { "room-" + $0 })) + [(moon, "moon")] + bats.map { ($0, "bat") }
     for (drawing, name) in seasonal {
@@ -263,7 +263,7 @@ func invalidSkinHatSheetsUseClassic(size: (Int, Int)) throws {
     composition.refreshTime()
     #expect(props.sublayers?.isEmpty != false)
     #expect(seasonal.allSatisfy { $0.0.superlayer == nil })
-    #expect(sky.sublayers?.contains { $0.animation(forKey: "fly") != nil } == false)
+    #expect(sky.sublayers?.contains { $0.name == "bat" } == false)
 }
 
 @MainActor

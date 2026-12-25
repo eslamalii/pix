@@ -16,13 +16,13 @@ func launched(in frontApp: String?, at time: Date = at(12), power: Power = charg
     Controller(selfBundleID: selfID, frontApp: frontApp, power: power, at: time, timeZone: utc)
 }
 
-func room(_ spot: Spot, _ activity: Activity, _ mood: Mood = .content, fps: Int = 12, focusing: Bool = false) -> Bar {
+func room(_ spot: Spot, _ activity: Activity, _ mood: Mood = .content, fps: Int = 30, focusing: Bool = false) -> Bar {
     .room(Room(spot: spot, activity: activity, mood: mood, fps: fps, focusing: focusing))
 }
 
 // MARK: - Activity, power and the clock
 
-@Test func launchingInACodingAppOnTheChargerShowsPixAtTheDeskAt12fps() {
+@Test func launchingInACodingAppOnTheChargerShowsPixAtTheDeskAt30fps() {
     #expect(launched(in: "com.microsoft.VSCode").bar == room(.desk, .coding))
 }
 
@@ -849,19 +849,25 @@ func occasionsFallOnTheirDays(month: Int, day: Int, occasion: Occasion) {
 }
 
 @Test(arguments: [
-    (Power(onBattery: false, lowPowerMode: false, level: 5), 12),   // on the charger, however low
+    (Power(onBattery: false, lowPowerMode: false, level: 5), 30),   // on the charger, however low
     (Power(onBattery: true, lowPowerMode: false, level: 21), 10),
     (Power(onBattery: true, lowPowerMode: false, level: 20), 6),    // a low battery rests like Low Power Mode
     (Power(onBattery: true, lowPowerMode: true, level: 90), 6),
+    (Power(onBattery: false, lowPowerMode: true, level: 90), 6),    // Low Power Mode on the charger
 ])
 func theFrameRateFollowsThePower(power: Power, fps: Int) {
     #expect(power.fps == fps)
 }
 
+@Test(arguments: [(Spot.window, 30, 6), (.window, 10, 6), (.window, 6, 6), (.desk, 30, 10), (.desk, 10, 10), (.desk, 6, 6)])
+func endlessMotionIsCappedOnTheChargerTooAndSlowerAtTheWindow(spot: Spot, fps: Int, endless: Int) {
+    #expect(Room(spot: spot, activity: .other, mood: .content, fps: fps).endlessFps == endless)
+}
+
 // MARK: - The user's AI agent
 
 func agentRoom(_ spot: Spot, _ activity: Activity, _ mood: Mood = .content) -> Bar {
-    .room(Room(spot: spot, activity: activity, mood: mood, fps: 12, agentWorking: true))
+    .room(Room(spot: spot, activity: activity, mood: mood, fps: 30, agentWorking: true))
 }
 
 @Test(arguments: [("pix://agent/working", AgentState.working), ("pix://agent/waiting", .waiting), ("PIX://Agent/Done", .done),

@@ -108,7 +108,15 @@ private let desk = m1.rest(at: .desk).x
 @Test func errandWalksGo40PointsASecondAndStrollsGo12() {
     #expect(RoomGeometry.errandWalkDuration(from: 492, to: 412) == 2)
     #expect(RoomGeometry.errandWalkDuration(from: 492, to: 492.5) == 0.1)  // never instant
-    #expect(RoomGeometry.strollDuration(from: 1154, to: 1864) == 710.0 / 12)
+    #expect(RoomGeometry.strollDuration(from: 1154, to: 1864, fps: 12) == 710.0 / 12)
+}
+
+@Test func theStrollMovesAtTheLowerOf12PointsASecondAndTheFps() {
+    #expect([60, 12, 10, 6].map { RoomGeometry.strollPace(fps: $0) } == [12, 12, 10, 6])
+    #expect(RoomGeometry.strollDuration(from: 100, to: 160, fps: 12) == 5)
+    #expect(RoomGeometry.strollDuration(from: 100, to: 160, fps: 10) == 6)
+    #expect(RoomGeometry.strollDuration(from: 160, to: 100, fps: 6) == 10)
+    #expect(RoomGeometry.strollDuration(from: 100, to: 100.5, fps: 6) == 0.1)
 }
 
 // MARK: - The art contract

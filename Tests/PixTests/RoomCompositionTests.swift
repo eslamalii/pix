@@ -5,7 +5,7 @@ import AmbientCore
 
 @MainActor
 @Test func composedRoomPreservesDrawingOrderHostPolicyAndRebuildCleanup() throws {
-    let composition = RoomComposition(effects: RoutineEffects())
+    let composition = RoomComposition(effects: RoutineEffects(now: { Date(timeIntervalSince1970: 86400 + 12 * 3600) }))  // an ordinary day: an Occasion would start its tour
     let host = CALayer()
     let geometry = RoomGeometry(barWidth: CGFloat(Art.stripWidth))
     let room = Room(spot: .window, activity: .other, mood: .content, fps: 12)
@@ -33,37 +33,18 @@ import AmbientCore
 }
 
 @MainActor
-@Test func theMonitorsStayFullOfCodeThroughoutTheirScroll() throws {
-    let composition = RoomComposition(effects: RoutineEffects())
-    let host = CALayer()
-    composition.build(in: host, geometry: RoomGeometry(barWidth: CGFloat(Art.stripWidth)),
-                      room: Room(spot: .desk, activity: .coding, mood: .content, fps: 12))
-    let world = try #require(composition.world)
-    let lines = world.sublayers?.compactMap { $0.sublayers?.first { $0.animation(forKey: "scroll") != nil } } ?? []
-    #expect(lines.count == Art.monitors.count)
-    for code in lines {
-        let screen = try #require(code.superlayer).bounds
-        let scroll = try #require(code.animation(forKey: "scroll") as? CABasicAnimation)
-        let by = try #require(scroll.byValue as? CGFloat)
-        for step in 0...4 {
-            let shown = code.frame.offsetBy(dx: 0, dy: by * CGFloat(step) / 4)
-            #expect(shown.contains(screen), "\(step)/4 of the way, the code no longer covers the screen")
-        }
-    }
-    composition.stop()
-}
-
-@MainActor
 private final class RoomExecution {
     let zone = TimeZone(secondsFromGMT: 0)!
     var time = Date(timeIntervalSince1970: 86400 + 12 * 3600)  // 2 January 1970: New Year's Day would start the Occasion tour
     var reads = 0
+    let tickerWaits = TickerWaits()
     var transactions: [@MainActor () -> Void] = []
     var beats: [@MainActor () -> Void] = []
     var wakes: [@MainActor () -> Void] = []
     var deadlines: [Date] = []
     var cancellations = 0
     var garden = Garden()
+    var placedOn: String?  // the day Pix has placed its Occasion Props: set, there is no tour to walk it off
     var captions: [Caption] = []
     var observations: [(Date, TimeZone)] = []
     var saves: [Routine.Saved] = []
@@ -71,7 +52,7 @@ private final class RoomExecution {
     let geometry = RoomGeometry(barWidth: CGFloat(Art.stripWidth))
     lazy var composition: RoomComposition = {
         let composition = RoomComposition(
-            routine: Routine(timeZone: zone, random: { 0 }, saved: .init(garden: garden), thirstRandom: { 0 }),
+            routine: Routine(timeZone: zone, random: { 0 }, saved: .init(garden: garden, occasionPropsPlacedOn: placedOn), thirstRandom: { 0 }),
             effects: RoutineEffects(now: { self.reads += 1; return self.time }, wake: { deadline, work in
                 self.wakes.append(work)
                 self.deadlines.append(deadline)
@@ -83,15 +64,20 @@ private final class RoomExecution {
             }, after: { _, work in
                 self.beats.append(work)
                 return {}
-            }), timeZone: zone)
+            }), ticker: tickerWaits.ticker, timeZone: zone)  // the ticker's waits stay out of `beats`
         composition.onCaption = { self.captions.append($0) }
         composition.onTime = { self.observations.append(($0, $1)) }
         return composition
     }()
 
-    func build(at spot: Spot = .desk) {
+    func build(at spot: Spot = .desk, mood: Mood = .content, fps: Int = 12, agentWorking: Bool = false, hot: Bool = false) {
         composition.build(in: host, geometry: geometry,
-                          room: Room(spot: spot, activity: .other, mood: .content, fps: 12))
+                          room: Room(spot: spot, activity: .other, mood: mood, fps: hot ? min(6, fps) : fps, agentWorking: agentWorking, hot: hot))
+    }
+
+    /// The Stroll's walk is the ticker's: fires its waits until the walk has arrived.
+    func finishStroll() {
+        while tickerWaits.ticker.has("strollSteps") { tickerWaits.fire() }
     }
 
     func finish() throws {
@@ -121,6 +107,39 @@ private final class RoomExecution {
     }
 }
 
+@MainActor
+@Test func atTheWindowOnBatteryTheStrollTicksSixTimesASecondWhileWalksKeepTheirRate() {
+    let execution = RoomExecution()
+    execution.build(at: .window, fps: 10)
+    #expect(execution.composition.step == .stroll(to: .left) && execution.composition.fps == 10)
+    let waits = execution.tickerWaits, from = execution.composition.pix.position.x
+    var ticks = 0
+    while waits.clock < 30 {
+        waits.fire()
+        ticks += 1
+    }
+    #expect(Double(ticks) <= 6 * waits.clock + 1, "\(ticks) ticks in \(waits.clock) s")
+    let walked = abs(execution.composition.pix.position.x - from)
+    #expect(abs(walked - 6 * waits.clock) <= 1.5, "\(walked) points in \(waits.clock) s")
+    execution.composition.stop()
+}
+
+@MainActor
+@Test func theTickersRateFollowsTheSpotAsWellAsThePower() {
+    let execution = RoomExecution()
+    let ticker = execution.tickerWaits.ticker
+    func room(_ spot: Spot, fps: Int) -> Room { Room(spot: spot, activity: .other, mood: .content, fps: fps) }
+    execution.build(at: .window, fps: 10)
+    #expect(ticker.fps == 6)
+    execution.composition.update(to: room(.desk, fps: 10))
+    #expect(ticker.fps == 10 && execution.composition.fps == 10)
+    execution.composition.update(to: room(.window, fps: 10))
+    #expect(ticker.fps == 6 && execution.composition.fps == 10)
+    execution.composition.update(to: room(.window, fps: 30))
+    #expect(ticker.fps == 6 && execution.composition.fps == 30)
+    execution.composition.stop()
+}
+
 /// Every animation in `layer` and below that loops forever.
 @MainActor
 private func loops(in layer: CALayer) -> [(layer: String, key: String, animation: CAAnimation)] {
@@ -130,21 +149,82 @@ private func loops(in layer: CALayer) -> [(layer: String, key: String, animation
     return own + (layer.sublayers ?? []).flatMap { loops(in: $0) }
 }
 
+/// Nothing in the Room loops forever on Core Animation: at every Spot and Mood, with and without an Agent working,
+/// with the Mac hot, on an ordinary day and in each Occasion's night. Each day has its Occasion Props already placed
+/// (`placedOn`), so no tour walks Pix off and every Spot is built where it is meant to be.
+@MainActor
+@Test(arguments: ["2026-06-15T22:00:00Z", "2026-10-30T22:00:00Z", "2026-12-25T22:00:00Z", "2027-01-01T22:00:00Z"])
+func nothingInTheRoomLoopsForeverOnCoreAnimation(time: String) {
+    let spots: [Spot] = [.desk, .call, .couch, .musicCorner, .window]
+    for spot in spots {
+        for mood in Mood.allCases {
+            for (agentWorking, hot) in [(false, false), (true, false), (false, true)] {
+                let execution = RoomExecution()
+                execution.time = ISO8601DateFormatter().date(from: time)!
+                execution.placedOn = String(time.prefix(10))
+                execution.build(at: spot, mood: mood, fps: 30, agentWorking: agentWorking, hot: hot)
+                let looping = loops(in: execution.composition.world!).map { "\($0.layer) \($0.key)" }
+                #expect(looping.isEmpty, "\(time) \(spot) \(mood) agent \(agentWorking) hot \(hot): \(looping)")
+                execution.composition.stop()
+            }
+        }
+    }
+}
+
+@MainActor
+@Test func walkingToASpotAndOnAnErrandLoopsNothingForeverAndKeepsTheFpsCap() throws {
+    for (fps, other) in [(30, Spot.window), (10, .couch)] {
+        let execution = RoomExecution()
+        execution.build(at: .desk, fps: fps)
+        defer { execution.composition.stop() }
+        let world = try #require(execution.composition.world)
+        execution.composition.update(to: Room(spot: other, activity: .other, mood: .content, fps: fps))  // a walk to a Spot
+        #expect(execution.composition.step == .walk(to: other))
+        try expectFiniteWalk(in: world, execution.composition.pix, fps: fps)
+    }
+    let execution = RoomExecution()
+    execution.build(at: .desk, fps: 30)
+    defer { execution.composition.stop() }
+    execution.time += 30
+    let wake = try #require(execution.wakes.last)
+    wake()
+    #expect(execution.composition.step == .errand(.refillMug))  // walking to the coffee machine
+    try expectFiniteWalk(in: execution.composition.world!, execution.composition.pix, fps: 30)
+}
+
+/// A walk's animations repeat a finite number of times (the bounce and the body cover the walk) at the fps cap.
+@MainActor
+private func expectFiniteWalk(in world: CALayer, _ pix: CALayer, fps: Int) throws {
+    #expect(loops(in: world).isEmpty, "\(loops(in: world).map(\.key))")
+    let body = try #require(pix.sublayers?.first)
+    for (layer, key) in [(body, "frames"), (pix, "bounce"), (pix, "slide-position.x")] {
+        let animation = try #require(layer.animation(forKey: key), "\(key) is walking")
+        #expect(animation.repeatCount.isFinite && animation.preferredFrameRateRange.maximum == Float(fps), "\(key): \(animation.repeatCount) at \(animation.preferredFrameRateRange.maximum)")
+    }
+}
+
 @MainActor
 @Test(arguments: [Spot.window, .desk])
-func aNewFrameCapReachesEverythingThatLoopsInTheRoom(at spot: Spot) throws {
+func noOccasionDrawingLoopsInCoreAnimationInTheHalloweenSeason(at spot: Spot) throws {
     let execution = RoomExecution()
-    execution.time = ISO8601DateFormatter().date(from: "2026-10-30T22:00:00Z")!  // a night in the Halloween season, not an Occasion (no tour): glows, bats and stars
+    execution.time = ISO8601DateFormatter().date(from: "2026-10-30T22:00:00Z")!
     execution.build(at: spot)
     defer { execution.composition.stop() }
     let world = try #require(execution.composition.world)
-    execution.composition.update(to: Room(spot: spot, activity: .other, mood: .content, fps: 6))
-    let looping = loops(in: world)
-    #expect(looping.contains { $0.key == "flicker" } && looping.contains { $0.key == "scroll" })
-    if spot == .window { #expect(looping.contains { $0.key == "flap" } && looping.contains { $0.key == "twinkle" }) }
-    for loop in looping {
-        #expect(loop.animation.preferredFrameRateRange.maximum == 6, "\(loop.layer)'s \(loop.key) kept its old cap")
-    }
+    let sky = try #require(world.sublayers?.first { $0.name == "skyBox" }?.sublayers?.first { $0.name == "skyLife" })
+    #expect(spot != .window || sky.sublayers?.contains { ["bat", "bulb", "burst"].contains($0.name ?? "") } == true, "the window has its treats")
+    #expect(loops(in: world).isEmpty, "\(loops(in: world).map { "\($0.layer) \($0.key)" })")
+}
+
+@MainActor
+@Test(arguments: [Spot.couch, .call, .musicCorner])
+func atTheOtherSpotsTheRestingBodyTheTVAndTheRecordAreNoCoreAnimationLoops(at spot: Spot) throws {
+    let execution = RoomExecution()
+    execution.build(at: spot)
+    defer { execution.composition.stop() }
+    let world = try #require(execution.composition.world)
+    let keys = loops(in: world).map(\.key)
+    #expect(!keys.contains("frames") && !keys.contains("tv") && !keys.contains("turn"), "\(keys)")
 }
 
 @MainActor
@@ -192,7 +272,7 @@ func aNewFrameCapReachesEverythingThatLoopsInTheRoom(at spot: Spot) throws {
     execution.build()
     defer { execution.composition.stop() }
     #expect(execution.composition.step == .pastime(.gaze))
-    #expect(execution.drawing("skyLife")?.sublayers?.filter { $0.animation(forKey: "drift") != nil }.count == 3)
+    #expect(execution.drawing("skyLife")?.sublayers?.filter { $0.name == "cloud" }.count == 3)
     execution.composition.play(.reaction(.pet))
     let beat = try #require(execution.beats.last)
     beat()
@@ -247,13 +327,13 @@ func aNewFrameCapReachesEverythingThatLoopsInTheRoom(at spot: Spot) throws {
     execution.composition.timeZoneChanged(zone)
     #expect(execution.reads == reads + 1)
     #expect(execution.observations.last?.1 == zone)
-    #expect(execution.drawing("skyLife")?.sublayers?.contains { $0.animation(forKey: "twinkle") != nil } == true)
+    #expect(execution.drawing("skyLife")?.sublayers?.contains { $0.name == "star" } == true)
     let step = execution.composition.step
     let transactions = execution.transactions.count
     execution.composition.update(to: Room(spot: .window, activity: .other, mood: .content, fps: 6))
     #expect(execution.composition.step == step)
     #expect(execution.transactions.count == transactions)
-    try execution.finish()
+    execution.finishStroll()
     let beat = try #require(execution.beats.last)
     beat()
     #expect(execution.transactions.last != nil)
@@ -294,7 +374,7 @@ func aNewFrameCapReachesEverythingThatLoopsInTheRoom(at spot: Spot) throws {
     current()
     #expect(execution.reads == reads + 1)
     // A due wake during a Stroll is held for arrival, without another step.
-    try execution.finish()
+    execution.finishStroll()
     #expect(execution.composition.step == .fidget(.gaze))
     try execution.finish()
     let beforeStop = try #require(execution.wakes.last)
@@ -435,4 +515,18 @@ func aNewFrameCapReachesEverythingThatLoopsInTheRoom(at spot: Spot) throws {
     composition.refreshTime()
     #expect(try perches().isEmpty)  // an ordinary day again: the Props are gone
     composition.stop()
+}
+
+@MainActor
+@Test(arguments: [(Spot.couch, Mood.sleepy), (.musicCorner, .content), (.desk, .content)])
+func restingParticlesAndTheMugsSteamAreNoCoreAnimationLoops(spot: Spot, mood: Mood) throws {
+    let execution = RoomExecution()
+    execution.build(at: spot)
+    defer { execution.composition.stop() }
+    execution.composition.update(to: Room(spot: spot, activity: .other, mood: mood, fps: 6))
+    if spot == .desk { try execution.refill() }
+    let world = try #require(execution.composition.world)
+    let keys = loops(in: world).map(\.key)
+    #expect(!keys.contains("flight"), "\(keys)")
+    if spot == .desk { #expect(execution.drawing("deskSteam") != nil) }
 }
