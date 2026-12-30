@@ -154,7 +154,7 @@ _Avoid_: talking, chat, conversation
 ### Around the Character
 
 **Skin**:
-A different drawing of the Character's world that the user installs: the Character, its Hats and Emotes, even the Room. Whatever a Skin leaves out is drawn as Classic, the world's own look.
+A different drawing of the Character's world that comes with Pix or that the user adds: the Character, its Hats and Emotes, even the Room. Whatever a Skin leaves out is drawn as Classic, the world's own look.
 _Avoid_: theme, costume, mod
 
 **Status corner**:

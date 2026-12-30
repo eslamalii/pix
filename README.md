@@ -272,13 +272,15 @@ Add to `~/.codex/hooks.json`, then run `/hooks` in Codex to trust:
 
 ## Customization & Skins
 
+Pix comes with **Rose**, **Midnight**, and **Mint**: pick one under **Skin** in Pix's menu.
+
 Make your own look without recompiling:
 
 1. Open **Skin → Open Skins Folder…** from Pix's menu icon.
 2. Drop in your custom pixel art (`pix-face.png`, `pix-walk.png`, etc.).
 3. Pick your skin from the menu.
 
-Sample skins (**Rose**, **Midnight**, and **Mint**) are included in `Skins/` (`./scripts/install-skins.sh`).
+Anything a skin leaves out is drawn as Classic.
 
 ---
 

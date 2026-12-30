@@ -30,7 +30,8 @@ for ARCH in $ACTUAL_ARCHS; do
   esac
 done
 codesign --verify --deep --strict "$APP"
-# Compare all shipped art with this checkout, including Occasion art.
+# Compare all shipped art with this checkout, including Occasion art and skins.
 SCRIPT_ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 diff -qr "$SCRIPT_ROOT/Art" "$APP/Contents/Resources/Art"
+diff -qr "$SCRIPT_ROOT/Skins" "$APP/Contents/Resources/Skins"
 echo "Verified $APP ($ACTUAL_ARCHS; macOS 14.0; signature and art)"
