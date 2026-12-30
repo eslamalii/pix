@@ -141,6 +141,25 @@ private struct SettingsFixture {
     #expect(defaults.object(forKey: "skin") == nil && defaults.object(forKey: "loginItemPath") == nil)
 }
 
+@Test func bundledSkinsAreListedWithTheUsersAndTheUsersFolderWins() throws {
+    let fixture = SettingsFixture()
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("pix-skins-\(UUID().uuidString)")
+    defer { fixture.remove(); try? FileManager.default.removeItem(at: root) }
+    let user = root.appendingPathComponent("user"), bundled = root.appendingPathComponent("bundled")
+    for folder in [user.appendingPathComponent("Rose"), user.appendingPathComponent("Own"),
+                   bundled.appendingPathComponent("Rose"), bundled.appendingPathComponent("Mint")] {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+    let settings = Settings(defaults: try fixture.defaults(), skinsFolder: user, bundledSkinsFolder: bundled)
+    #expect(settings.skins == ["Mint", "Own", "Rose"])
+    settings.skin = "Mint"
+    #expect(settings.skinFolder == bundled.appendingPathComponent("Mint", isDirectory: true))
+    settings.skin = "Rose"
+    #expect(settings.skinFolder == user.appendingPathComponent("Rose", isDirectory: true))
+    settings.skin = "Gone"
+    #expect(settings.skinFolder == nil)
+}
+
 @Test func aGardenSavedUnderTheGardenKeyStillReads() throws {
     let fixture = SettingsFixture()
     defer { fixture.remove() }

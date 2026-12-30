@@ -22,11 +22,15 @@ let appID = Bundle.main.bundleIdentifier ?? "io.github.eslamalii.Pix"
 struct Settings {
     private let defaults: UserDefaults
     let skinsFolder: URL
+    /// The skins that come with Pix, inside the app; nil outside a bundle.
+    let bundledSkinsFolder: URL?
 
     /// Tests use a separate real defaults domain; the app keeps its existing domain.
-    init(defaults: UserDefaults = .standard, skinsFolder: URL = Settings.skinsFolder) {
+    init(defaults: UserDefaults = .standard, skinsFolder: URL = Settings.skinsFolder,
+         bundledSkinsFolder: URL? = Bundle.main.resourceURL?.appendingPathComponent("Skins", isDirectory: true)) {
         self.defaults = defaults
         self.skinsFolder = skinsFolder
+        self.bundledSkinsFolder = bundledSkinsFolder
     }
 
     static var saved: Saved {
@@ -93,7 +97,7 @@ struct Settings {
     static var allHats: Bool { Settings().allHats }
     var allHats: Bool { defaults.bool(forKey: "allHats") }
 
-    /// The chosen skin: a folder's name in the skins folder; nil for Pix's own art.
+    /// The chosen skin: a folder's name in either skins folder; nil for Pix's own art.
     static var skin: String? {
         get { Settings().skin }
         set { Settings().skin = newValue }
@@ -104,22 +108,30 @@ struct Settings {
         nonmutating set { defaults.set(newValue, forKey: "skin") }
     }
 
-    /// The chosen skin's folder; nil for Pix's own art.
+    /// The chosen skin's folder, the user's before the bundled one; nil for Pix's own art, or a skin that is in neither.
     static var skinFolder: URL? { Settings().skinFolder }
-    var skinFolder: URL? { skin.map { skinsFolder.appendingPathComponent($0, isDirectory: true) } }
+    var skinFolder: URL? {
+        guard let skin else { return nil }
+        return skinFolders.map { $0.appendingPathComponent(skin, isDirectory: true) }.first(where: isFolder)
+    }
 
-    /// Where skins live: ~/Library/Application Support/Pix/Skins/<name>/, each a folder of art files.
+    /// Where the user's skins live: ~/Library/Application Support/Pix/Skins/<name>/, each a folder of art files.
     static var skinsFolder: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Pix/Skins", isDirectory: true)
     }
 
-    /// The skins there, by name.
+    /// The user's skins and the bundled ones, by name.
     static var skins: [String] { Settings().skins }
 
     var skins: [String] {
-        let folders = (try? FileManager.default.contentsOfDirectory(at: skinsFolder, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
-        return folders.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }.map(\.lastPathComponent).sorted()
+        let folders = skinFolders.flatMap { (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: [.isDirectoryKey])) ?? [] }
+        return Set(folders.filter(isFolder).map(\.lastPathComponent)).sorted()
     }
+
+    /// Where to look for a skin, the user's own first.
+    private var skinFolders: [URL] { [skinsFolder, bundledSkinsFolder].compactMap { $0 } }
+
+    private func isFolder(_ url: URL) -> Bool { (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
 
     static var clock: ClockStyle {
         get { Settings().clock }

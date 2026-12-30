@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [1.3.2] - 2026-12-31
 
+### Added
+
+- **Skins come with Pix:** Rose, Midnight and Mint come with Pix, pick one under Skin. If you installed the sample skins by hand, delete those copies from the Skins folder (Skin → Open Skins Folder…): a skin there is used instead of the built-in one of the same name.
+
 ### Changed
 
 - **Less CPU on the Touch Bar:** with the bar lit, Pix and the system's Touch Bar process together use less than in 1.3.1 in every scene we measured. On battery it is about 63% less at the desk, 38% less at the window and 27% less while an Agent works; on the charger, about 50%, 56% and 35% less.
@@ -14,6 +18,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Smoother walks on the charger:** walks between Spots, hops and other short movements play at 30 frames a second on the charger instead of 12.
 
 - **A calmer window:** Pix strolls at half its old pace at the window, and the sky there moves in fewer steps.
+
+### Fixed
+
+- **Skins keep their colours with the mug:** Rose, Midnight and Mint no longer turn white while Pix carries its mug or pours coffee.
 
 ## [1.3.1] - 2026-11-21
 

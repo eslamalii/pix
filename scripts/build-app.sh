@@ -22,6 +22,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$(swift build -c release $ARCH_FLAGS $SWIFT_FLAGS --show-bin-path)/Pix" "$APP/Contents/MacOS/"
 cp -R Art "$APP/Contents/Resources/Art"  # the art contract: see README
+cp -R Skins "$APP/Contents/Resources/Skins"
 [ -f packaging/AppIcon.icns ] && cp packaging/AppIcon.icns "$APP/Contents/Resources/"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

@@ -67,6 +67,15 @@ func everyMomentIsDrawnFromTheArtContract(moment: Moment) {
     }
 }
 
+// A sheet a skin leaves out is drawn as Classic, so Pix would change colour mid-animation.
+@Test(arguments: ["Rose", "Midnight", "Mint"])
+func everySkinThatComesWithPixDrawsEverySheetOfPix(skin: String) {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Skins/\(skin)").standardized
+    for sheet in Art.bodies.map({ "pix-\($0.name)" }) + ["pix-face"] {
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent(Art.file(sheet)).path), "missing Skins/\(skin)/\(Art.file(sheet))")
+    }
+}
+
 @Test func thePlantThirstySheetHasOneCellPerPlantInTheRoom() throws {
     let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Art").standardized
         .appendingPathComponent(Art.file("plant-thirsty"))
