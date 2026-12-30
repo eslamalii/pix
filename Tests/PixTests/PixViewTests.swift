@@ -80,7 +80,7 @@ func particlesComingAndGoingDontFade(_ name: String) async throws {
     view.play(.greeting(.hello, after: .gaze))
     for _ in 0..<50 where layer("world", of: view) == nil { try await Task.sleep(for: .milliseconds(10)) }
     let life = try #require(layer("skyLife", of: view))
-    #expect(life.sublayers?.filter { $0.animation(forKey: "drift") != nil }.count == 3)
+    #expect(life.sublayers?.filter { $0.name == "cloud" }.count == 3)
     view.hide()
     window.contentView = nil
     withExtendedLifetime(window) {}
@@ -106,7 +106,7 @@ func particlesComingAndGoingDontFade(_ name: String) async throws {
     view.timeZoneChanged(TimeZone(secondsFromGMT: 9 * 3600)!)
     #expect(reads == beforeZone + 1)
     let life = try #require(layer("skyLife", of: view))
-    #expect(life.sublayers?.contains { $0.animation(forKey: "twinkle") != nil } == true)
+    #expect(life.sublayers?.contains { $0.name == "star" } == true)
     let clockContents = try #require(layer("clock", of: view)?.contents)
     let clock = clockContents as! CGImage
     let expected = try #require(pixelText("22:00", color: color(0x8f95a3)))

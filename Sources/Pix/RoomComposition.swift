@@ -6,6 +6,7 @@ import AmbientCore
 @MainActor
 final class RoomComposition {
     private let playback: Playback
+    private let ticker: Ticker
     private let propDrawing: RoomProps
     private let art: ArtFiles
     private var routine: Routine
@@ -15,11 +16,16 @@ final class RoomComposition {
     /// Bumped with each wake asked for, so a superseded one that fires anyway can't reach the Routine.
     private var wakeGeneration = 0
     private var calendar: Calendar
-    private var room: Room?
-    private lazy var occasions = OccasionDrawings(art: art)
-    private lazy var sky = RoomSky(occasions: occasions, art: art)
+    private lazy var occasions = OccasionDrawings(art: art, ticker: ticker)
+    private lazy var sky = RoomSky(occasions: occasions, ticker: ticker, art: art)
     private(set) var world: CALayer?
-    private var monitors: [CALayer] = []
+    /// A monitor's code, where it rests and how tall a screen is.
+    private struct Monitor {
+        var code: CALayer
+        var home: CGFloat
+        var height: Int
+    }
+    private var monitors: [Monitor] = []
 
     var onTime: (Date, TimeZone) -> Void = { _, _ in }
     var onCaption: (Caption) -> Void = { _ in }
@@ -34,24 +40,28 @@ final class RoomComposition {
     }
 
     init(routine: Routine = Routine(timeZone: .current), effects: RoutineEffects = RoutineEffects(),
-         timing: PlaybackTiming = .live, timeZone: TimeZone = .current, art: ArtFiles = ArtFiles()) {
+         timing: PlaybackTiming = .live, ticker: Ticker? = nil, timeZone: TimeZone = .current, art: ArtFiles = ArtFiles(),
+         rhythm: TypingRhythm = TypingRhythm()) {
         self.routine = routine
         self.effects = effects
         self.art = art
         lastSaved = routine.saved
         props = routine.props(at: effects.now())
-        playback = Playback(timing: timing, art: art)
-        propDrawing = RoomProps(art: art)
+        let ticker = ticker ?? Ticker(timing: timing)
+        self.ticker = ticker
+        playback = Playback(timing: timing, ticker: ticker, art: art, rhythm: rhythm)
+        propDrawing = RoomProps(art: art, ticker: ticker)
         calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         playback.onFinished = { [weak self] in self?.send(.finished) }
         playback.showSkyLife = { [weak self] in self?.sky.show($0) }
+        playback.onScroll = { [weak self] in self?.occasions.scrolled(to: $0) }
         playback.showCaption = { [weak self] in self?.onCaption($0) }
+        playback.showCode = { [weak self] in self?.showCode(line: $0) }
     }
 
     func build(in host: CALayer, geometry: RoomGeometry, room: Room) {
         if world != nil { stop() }
-        self.room = room
         let start = routine.lastSpot ?? room.spot
         let world = CALayer()
         world.name = "world"
@@ -70,10 +80,13 @@ final class RoomComposition {
             world.addSublayer(strip)
             lastStrip = strip
         }
-        monitors = Art.monitors.map { scrollingCode(in: geometry.rect($0, on: "desk"), fps: room.fps) }
-        monitors.forEach(world.addSublayer)
-        occasions.build(in: world, geometry: geometry, frameRange: capped(room.fps))
-        playback.fps = room.fps
+        monitors = Art.monitors.map { monitor in
+            let screen = codeScreen(in: geometry.rect(monitor, on: "desk"))
+            world.addSublayer(screen.screen)
+            return screen.code
+        }
+        occasions.build(in: world, geometry: geometry)
+        playback.setFrameRate(room.fps, endless: room.endlessFps)
         playback.build(in: world, geometry: geometry, at: start, mood: room.mood)
         propDrawing.build(in: world, geometry: geometry)
         if let lastStrip { world.insertSublayer(propDrawing.patches, above: lastStrip) }
@@ -82,9 +95,7 @@ final class RoomComposition {
     }
 
     func update(to room: Room) {
-        let fpsChanged = room.fps != self.room?.fps
-        self.room = room
-        if fpsChanged { setFrameRate(room.fps) }
+        playback.setFrameRate(room.fps, endless: room.endlessFps)
         send(.roomChanged(room))
     }
 
@@ -116,7 +127,7 @@ final class RoomComposition {
             default: break
             }
         }
-        propDrawing.update(props, fps: fps)
+        propDrawing.update(props)
         occasions.update(props)
         if let step { playback.run(step, walkBody: props.walkBody, occasion: props.occasion) }
         return step
@@ -135,46 +146,38 @@ final class RoomComposition {
         }
     }
 
-    private func setFrameRate(_ fps: Int) {
-        playback.fps = fps
-        if let world { recap(world, fps: fps) }
-    }
-
     func stop() {
         send(.sceneStopped)
         guard let world else { return }
         playback.stop()
+        ticker.stop()
         sky.stop()
         propDrawing.stop()
         world.removeFromSuperlayer()
         monitors = []
         self.world = nil
-        room = nil
     }
 
-    /// Re-adds everything that loops forever in `layer` and below with a new frame-rate cap (an added animation is
-    /// read-only, so each is a copy). Every drawing caps its animations as it starts them; this is the one place a cap
-    /// change reaches them. Finite animations keep theirs: they carry Step completion and end soon anyway.
-    private func recap(_ layer: CALayer, fps: Int) {
-        for key in layer.animationKeys() ?? [] {
-            guard let animation = layer.animation(forKey: key)?.copy() as? CAAnimation, animation.repeatCount == .infinity else { continue }
-            animation.preferredFrameRateRange = capped(fps)
-            layer.add(animation, forKey: key)
+    /// Moves every monitor's code up to `line` lines (2 points each), wrapping after a whole screen.
+    func showCode(line: Int) {
+        withoutAnimation {
+            for monitor in monitors { monitor.code.position.y = monitor.home + CGFloat(line * 2 % monitor.height) }
         }
-        for sublayer in layer.sublayers ?? [] { recap(sublayer, fps: fps) }
     }
 
-    /// Lines of "code" scrolling up a monitor, forever.
-    private func scrollingCode(in rect: CGRect, fps: Int) -> CALayer {
+    /// A screen of lines of "code", which only moves when Playback asks (`showCode`).
+    private func codeScreen(in rect: CGRect) -> (screen: CALayer, code: Monitor) {
         let screen = CALayer()
+        screen.name = "monitor"
         screen.frame = rect
         screen.masksToBounds = true
         let lines = CALayer()
-        lines.frame = CGRect(x: 0, y: -rect.height, width: rect.width, height: rect.height * 2)  // a screen below, as it scrolls up one
+        lines.name = "code"
+        lines.frame = CGRect(x: 0, y: -rect.height, width: rect.width, height: rect.height * 2)  // a screen below, as it moves up one
         let palette: [UInt32] = [0x7ee787, 0x79c0ff, 0xff7b72, 0xd2a8ff, 0xe3b341]
         let rows = Int(rect.height) / 2
         let pattern = (0..<rows).map { _ in (indent: Int.random(in: 1...4), length: Int.random(in: 3...16), color: palette.randomElement()!) }
-        for copy in 0..<2 {  // two identical halves: scrolling by one half loops seamlessly
+        for copy in 0..<2 {  // two identical halves: moving up by one half (a screen) loops seamlessly
             for (row, line) in pattern.enumerated() {
                 let bar = CALayer()
                 bar.frame = CGRect(x: px(line.indent), y: rect.height * CGFloat(copy) + px(row * 2),
@@ -183,14 +186,8 @@ final class RoomComposition {
                 lines.addSublayer(bar)
             }
         }
-        let scroll = CABasicAnimation(keyPath: "position.y")
-        scroll.byValue = rect.height
-        scroll.duration = 8
-        scroll.repeatCount = .infinity
-        scroll.preferredFrameRateRange = capped(fps)
-        lines.add(scroll, forKey: "scroll")
         screen.addSublayer(lines)
-        return screen
+        return (screen, Monitor(code: lines, home: lines.position.y, height: Int(rect.height)))
     }
 
 }

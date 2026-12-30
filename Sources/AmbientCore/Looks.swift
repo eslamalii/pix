@@ -43,6 +43,7 @@ public struct RestLook: Equatable, Sendable {
     public var mood: Mood
     public var body: String?
     public var speedUp: Double
+    public var agentWorking: Bool
     public var faceGlows: Bool
     public var particles: [String]
 
@@ -55,7 +56,8 @@ public struct RestLook: Equatable, Sendable {
         case .musicCorner: mood == .sleepy ? "idle" : "bob"  // dozes with the music on
         case .window: nil
         }
-        speedUp = spot == .desk && agentWorking ? 2 : 1  // typing along with the user's Agents
+        self.agentWorking = spot == .desk && agentWorking
+        speedUp = self.agentWorking ? 2 : 1  // typing along with the user's Agents
         faceGlows = spot == .desk || spot == .call || spot == .couch
         particles = (mood == .sleepy ? ["zzz"] : []) + (hot ? ["steam"] : [])  // the Mac runs hot
     }

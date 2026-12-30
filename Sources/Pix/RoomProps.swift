@@ -12,7 +12,12 @@ final class RoomProps {
     private weak var world: CALayer?
     private var geometry = RoomGeometry(barWidth: CGFloat(Art.stripWidth))
 
-    init(art: ArtFiles = ArtFiles()) { self.art = art }
+    private let ticker: Ticker
+
+    init(art: ArtFiles = ArtFiles(), ticker: Ticker) {
+        self.art = art
+        self.ticker = ticker
+    }
 
     func build(in world: CALayer, geometry: RoomGeometry) {
         stop()
@@ -51,7 +56,7 @@ final class RoomProps {
         world.addSublayer(lampGlow)
     }
 
-    func update(_ props: Props, fps: Int) {
+    func update(_ props: Props) {
         withoutAnimation {
             lampGlow.isHidden = !props.lampLit
             mugGone.isHidden = !props.mugAway
@@ -60,23 +65,27 @@ final class RoomProps {
             }
         }
         guard props.mugSteams, let world else {
-            steam?.removeFromSuperlayer()
-            steam = nil
+            removeSteam()
             return
         }
         guard steam == nil else { return }
         let mug = geometry.rect(Art.mug, on: "desk")
         let origin = CGPoint(x: mug.midX, y: mug.maxY)
-        let particle = Particles.draw("steam", count: 1, every: 12, from: origin, in: world, rise: 7, fps: fps, art: art)[0]
+        let particle = Particles.draw("steam", count: 1, every: 12, from: origin, in: world, rise: 7, ticker: ticker, art: art)[0]
         particle.name = "deskSteam"
         steam = particle
     }
 
     func stop() {
         for layer in plants + [patches, lampGlow, mugGone] { layer.removeFromSuperlayer() }
-        steam?.removeFromSuperlayer()
-        steam = nil
+        removeSteam()
         plants = []
         world = nil
+    }
+
+    private func removeSteam() {
+        guard let steam else { return }
+        Particles.remove([steam], on: ticker)
+        self.steam = nil
     }
 }

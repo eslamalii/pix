@@ -89,8 +89,15 @@ public struct RoomGeometry: Sendable {
     /// Walking to and from a Prop: 40 points a second.
     public static func errandWalkDuration(from: CGFloat, to: CGFloat) -> Double { max(Double(abs(to - from) / 40), 0.1) }
 
-    /// Wandering at the window: 12 points a second.
-    public static func strollDuration(from: CGFloat, to: CGFloat) -> Double { max(Double(abs(to - from) / 12), 0.1) }
+    /// The Stroll's unhurried pace in points a second, at which its walk plays at the art speed.
+    public static let strollFullPace = 12.0
+
+    /// Wandering at the window moves a whole point per step: the lower of the full pace and the fps.
+    public static func strollPace(fps: Int) -> Double { min(strollFullPace, Double(max(1, fps))) }
+
+    public static func strollDuration(from: CGFloat, to: CGFloat, fps: Int) -> Double {
+        max(Double(abs(to - from)) / strollPace(fps: fps), 0.1)
+    }
 }
 
 public struct ErrandStand: Equatable, Sendable {
